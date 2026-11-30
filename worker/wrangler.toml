@@ -20,7 +20,7 @@ TTS_VOICE = "ko-KR-Chirp3-HD-Despina"
 # 0.5~1.5. "0"이면 속도를 보내지 않는다(Chirp 3 HD가 속도 조절을 받지 않으면 0으로).
 TTS_SPEAKING_RATE = "0"
 # 결과 카드 보관 기간(일)
-CARD_TTL_DAYS = "30"
+CARD_TTL_DAYS = "365"
 
 # 결과 카드(QR) 저장소(KV 네임스페이스 constellation-cards).
 # 연결하지 않으면 카드 없이 체험이 끝난다.
