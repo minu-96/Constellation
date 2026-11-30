@@ -37,6 +37,9 @@ namespace Constellation
         [NonSerialized] public SkyAscend skyAscend;
         [NonSerialized] public VoicePrompts voicePrompts;
         [NonSerialized] public EdgeArrow edgeArrow;
+        [NonSerialized] public KeywordSelector choiceSelector;
+        [NonSerialized] public RealFigures realFigures;
+        [NonSerialized] public RealRecordService realRecord;
         [NonSerialized] public KeywordSky keywordSky;
         [NonSerialized] public AudioManager audioManager;
 
@@ -89,6 +92,22 @@ namespace Constellation
         Vector3 m_AscendTargetCenter;
         Vector3 m_FinalPanelPosition;
 
+        // ---- 진짜 별자리
+        string m_ChoiceId;
+        float m_ChoiceTime;
+        RealConstellation m_Real;
+        readonly List<RealConstellation> m_RealChoices = new List<RealConstellation>();
+        int m_TraceStep;
+        bool m_TraceDone;
+        float m_TraceDoneTime;
+        bool m_RealArrived;
+        float m_RealArriveTime;
+        Vector3 m_RealSkyCenter;
+        string m_RealDirection;
+
+        RealSky Sky { get { return RealSky.Get(config); } }
+        bool UseRealMode { get { return config.enableRealMode && choiceSelector != null && Sky != null; } }
+
         // ---- 타이머
         float m_StateEnterTime;
         float m_LastActivityTime;
@@ -121,6 +140,9 @@ namespace Constellation
             gestures.ClearRequested += OnClearRequested;
             if (skyAscend != null)
                 skyAscend.Arrived += OnAscendArrived;
+            if (choiceSelector != null)
+                choiceSelector.Selected += OnChoiceSelected;
+            drawer.GuidedWrong += OnGuidedWrong;
 
             if (voicePrompts != null)
                 voicePrompts.Preload(new[] { config.msgVoiceKeyword, config.msgVoiceFirstStar, config.msgVoiceFinish, config.msgVoiceChoice, config.msgVoiceLookUp });
@@ -160,6 +182,10 @@ namespace Constellation
             }
             if (skyAscend != null)
                 skyAscend.Arrived -= OnAscendArrived;
+            if (choiceSelector != null)
+                choiceSelector.Selected -= OnChoiceSelected;
+            if (drawer != null)
+                drawer.GuidedWrong -= OnGuidedWrong;
             ReleaseCapture();
         }
 
@@ -187,7 +213,14 @@ namespace Constellation
             {
                 case SessionState.KeywordSelect:
                 case SessionState.Drawing:
+                case SessionState.ModeSelect:
+                case SessionState.RealSelect:
+                case SessionState.RealTrace:
                     return AudioScene.Drawing;
+                case SessionState.RealFly:
+                case SessionState.RealStory:
+                case SessionState.RealEnd:
+                    return AudioScene.Result;
                 case SessionState.Capture:
                 case SessionState.AiRequest:
                     return AudioScene.Waiting;
@@ -205,8 +238,14 @@ namespace Constellation
             {
                 case SessionState.Idle:
                     ResetSession();
-                    // 대기 화면으로 돌아올 때마다 모두의 하늘을 새로 받아 온다.
+                    // 대기 화면으로 돌아올 때마다 모두의 하늘과 은빛 도감을 새로 받아 온다.
                     sharedSky.Refresh();
+                    if (realFigures != null)
+                    {
+                        realFigures.Refresh();
+                        realFigures.Highlight(null);
+                        realFigures.SetFoundLevel(1f);
+                    }
                     guide.SetElevation(config.guideElevationIdle);
                     guide.SetTitle(config.msgTitle);
                     guide.SetHint(Now < m_IdleReadyTime ? config.msgGoodbye : config.msgIdle);
@@ -238,6 +277,31 @@ namespace Constellation
                 case SessionState.Capture:
                     guide.SetHint(string.Empty);
                     guide.ClearAlert();
+                    break;
+
+                case SessionState.ModeSelect:
+                    PlaceAnchor();
+                    EnterModeSelect();
+                    break;
+
+                case SessionState.RealSelect:
+                    EnterRealSelect();
+                    break;
+
+                case SessionState.RealTrace:
+                    EnterRealTrace();
+                    break;
+
+                case SessionState.RealFly:
+                    EnterRealFly();
+                    break;
+
+                case SessionState.RealStory:
+                    EnterRealStory();
+                    break;
+
+                case SessionState.RealEnd:
+                    EnterRealEnd();
                     break;
 
                 case SessionState.AiRequest:
@@ -305,6 +369,33 @@ namespace Constellation
                     gatherEffect.Stop();
                     break;
 
+                case SessionState.ModeSelect:
+                case SessionState.RealSelect:
+                    choiceSelector.Hide();
+                    gestureGuide.Hide();
+                    break;
+
+                case SessionState.RealTrace:
+                    drawer.End();
+                    gestureGuide.Hide();
+                    break;
+
+                case SessionState.RealStory:
+                    resultView.Hide();
+                    break;
+
+                case SessionState.RealEnd:
+                    confirmButton.Hide();
+                    redoButton.Hide();
+                    confirmButton.SetLabel(config.msgConfirmLabel);
+                    redoButton.SetLabel(config.msgRedoLabel);
+                    guide.SetTitle(string.Empty);
+                    guide.SetHint(string.Empty);
+                    narration.Stop();
+                    if (skyAscend != null)
+                        skyAscend.Stop();
+                    break;
+
                 case SessionState.Result:
                     confirmButton.Hide();
                     redoButton.Hide();
@@ -348,6 +439,12 @@ namespace Constellation
                 case SessionState.AiRequest: UpdateAiRequest(); break;
                 case SessionState.Result: UpdateResult(); break;
                 case SessionState.Card: UpdateCard(); break;
+                case SessionState.ModeSelect: UpdateChoice(); break;
+                case SessionState.RealSelect: UpdateChoice(); break;
+                case SessionState.RealTrace: UpdateRealTrace(); break;
+                case SessionState.RealFly: UpdateRealFly(); break;
+                case SessionState.RealStory: UpdateRealStory(); break;
+                case SessionState.RealEnd: UpdateRealEnd(); break;
             }
         }
 
@@ -373,7 +470,7 @@ namespace Constellation
                 guide.ClearAlert();
                 m_HandHoldSeconds += Time.unscaledDeltaTime;
                 if (m_HandHoldSeconds >= config.handCheckHoldSeconds)
-                    Go(SessionState.KeywordSelect);
+                    Go(UseRealMode ? SessionState.ModeSelect : SessionState.KeywordSelect);
                 return;
             }
 
@@ -635,6 +732,14 @@ namespace Constellation
 
         void OnConfirmPressed()
         {
+            if (State == SessionState.RealEnd)
+            {
+                // 진짜 별자리를 마치고 나만의 별자리로 이어 간다.
+                m_LastActivityTime = Now;
+                audioManager.PlayKeywordSelect();
+                Go(SessionState.KeywordSelect);
+                return;
+            }
             if (State != SessionState.Result || !m_ChoiceShown)
                 return;
             m_LastActivityTime = Now;
@@ -652,6 +757,12 @@ namespace Constellation
 
         void OnRedoPressed()
         {
+            if (State == SessionState.RealEnd)
+            {
+                audioManager.PlayKeywordSelect();
+                Go(SessionState.Idle);
+                return;
+            }
             if (State != SessionState.Result || !m_ChoiceShown || !CanRedo)
                 return;
             m_LastActivityTime = Now;
@@ -774,6 +885,11 @@ namespace Constellation
 
         void OnAscendArrived()
         {
+            if (State == SessionState.RealFly)
+            {
+                OnRealArrived();
+                return;
+            }
             if (State != SessionState.Card || m_AddedToSky || m_Keyword == null)
                 return;
             sharedSky.AddArrived(m_AscendNumber, m_ResultName, m_Keyword.id, m_Shape);
@@ -817,7 +933,7 @@ namespace Constellation
 
             // 별을 잇는 동안에는 글자를 흐리게, 집고 있을 때는 더 흐리게 한다.
             float dim = 1f;
-            if (State == SessionState.Drawing)
+            if (State == SessionState.Drawing || State == SessionState.RealTrace)
             {
                 bool pinching = hands.Left.isPinching || hands.Right.isPinching;
                 dim = config.guideDimWhileDrawing * (pinching ? 0.6f : 1f);
@@ -842,6 +958,19 @@ namespace Constellation
                     if (m_ChoiceShown)
                         return confirmButton.Position;
                     return null;
+                case SessionState.ModeSelect:
+                case SessionState.RealSelect:
+                    if (m_ChoiceId == null && choiceSelector.OrbCount > 0)
+                        return choiceSelector.GetOrbPosition(choiceSelector.OrbCount / 2);
+                    return null;
+                case SessionState.RealTrace:
+                    if (!m_TraceDone && starField.PreferredIndex >= 0 && starField.PreferredIndex < starField.Count)
+                        return starField.GetWorldPosition(starField.PreferredIndex);
+                    return null;
+                case SessionState.RealFly:
+                    return m_RealSkyCenter;
+                case SessionState.RealEnd:
+                    return confirmButton.Position;
                 case SessionState.Card:
                     if (UseAscend && m_AscendLaunched && skyAscend.IsFlying)
                         return m_AscendTargetCenter;
@@ -867,6 +996,19 @@ namespace Constellation
                     if (m_Keyword == null && idle >= delay)
                         text = config.msgVoiceKeyword;
                     break;
+                case SessionState.ModeSelect:
+                case SessionState.RealSelect:
+                    if (m_ChoiceId == null && idle >= delay)
+                        text = config.msgVoiceKeyword;
+                    break;
+                case SessionState.RealTrace:
+                    if (!m_TraceDone && idle >= delay)
+                        text = config.msgVoiceRealTrace;
+                    break;
+                case SessionState.RealFly:
+                    if (skyAscend.IsFlying && Vector3.Angle(head.forward, m_RealSkyCenter - head.position) > 35f)
+                        text = config.msgVoiceLookUp;
+                    break;
                 case SessionState.Drawing:
                     if (idle >= delay)
                         text = drawer.Count == 0 ? config.msgVoiceFirstStar : drawer.Count >= config.minStars ? config.msgVoiceFinish : null;
@@ -883,6 +1025,393 @@ namespace Constellation
             }
             if (text != null && !m_VoiceSaid.Contains(text) && voicePrompts.Play(text))
                 m_VoiceSaid.Add(text);
+        }
+
+        // ================================================================ 진짜 별자리
+
+        void EnterModeSelect()
+        {
+            m_ChoiceId = null;
+            guide.SetElevation(config.guideElevation);
+            guide.SetTitle(config.msgModeQuestion);
+            guide.SetHint(config.msgKeywordHint);
+            KeywordDefinition own = new KeywordDefinition { id = "mode_own", label = config.msgModeOwn, color = config.modeOwnColor };
+            KeywordDefinition real = new KeywordDefinition { id = "mode_real", label = config.msgModeReal, color = config.modeRealColor };
+            choiceSelector.SetItems(new[] { own, real }, null, config.modeSpacing);
+            choiceSelector.Show(m_AnchorPosition, m_AnchorRotation);
+        }
+
+        // 오늘 저녁 떠 있는 별자리 중에서, 최근에 나온 것은 피해서 고른다(같은 사람이 다시 와도 다른 별자리를 만나게).
+        void EnterRealSelect()
+        {
+            m_ChoiceId = null;
+            m_Real = null;
+            m_RealChoices.Clear();
+            List<RealConstellation> visible = Sky.Visible(config.realMinAltitude);
+            if (visible.Count == 0)
+            {
+                Go(SessionState.KeywordSelect);
+                return;
+            }
+            string recent = PlayerPrefs.GetString("constellation_real_recent", string.Empty);
+            List<RealConstellation> fresh = new List<RealConstellation>();
+            List<RealConstellation> seen = new List<RealConstellation>();
+            for (int i = 0; i < visible.Count; i++)
+                (recent.Contains("|" + visible[i].id + "|") ? seen : fresh).Add(visible[i]);
+            Shuffle(fresh);
+            Shuffle(seen);
+            int want = Mathf.Clamp(config.realChoiceCount, 1, 5);
+            for (int i = 0; i < fresh.Count && m_RealChoices.Count < want; i++)
+                m_RealChoices.Add(fresh[i]);
+            for (int i = 0; i < seen.Count && m_RealChoices.Count < want; i++)
+                m_RealChoices.Add(seen[i]);
+
+            // 최근 목록: 이번에 보여 준 것을 앞에 두고 최대 9개만 기억한다.
+            List<string> ids = new List<string>();
+            for (int i = 0; i < m_RealChoices.Count; i++)
+                ids.Add(m_RealChoices[i].id);
+            foreach (string id in recent.Split(new[] { '|' }, StringSplitOptions.RemoveEmptyEntries))
+            {
+                if (!ids.Contains(id) && ids.Count < 9)
+                    ids.Add(id);
+            }
+            PlayerPrefs.SetString("constellation_real_recent", "|" + string.Join("|", ids.ToArray()) + "|");
+            PlayerPrefs.Save();
+
+            KeywordDefinition[] items = new KeywordDefinition[m_RealChoices.Count];
+            Texture2D[] icons = new Texture2D[m_RealChoices.Count];
+            for (int i = 0; i < m_RealChoices.Count; i++)
+            {
+                RealConstellation c = m_RealChoices[i];
+                string second = (string.IsNullOrEmpty(c.sub) ? string.Empty : c.sub + " · ") + Sky.CompassWord(c) + " 하늘";
+                items[i] = new KeywordDefinition { id = c.id, label = c.name + "\n<size=70%>" + second + "</size>", color = config.realFigureColor };
+                icons[i] = IconPainter.GetShape(c.id, ShapeIconPoints(c), c.lines);
+            }
+            guide.SetTitle(config.msgRealQuestion);
+            guide.SetHint(config.msgKeywordHint);
+            choiceSelector.SetItems(items, icons, config.keywordSpacing);
+            choiceSelector.Show(m_AnchorPosition, m_AnchorRotation);
+        }
+
+        static void Shuffle(List<RealConstellation> list)
+        {
+            for (int i = list.Count - 1; i > 0; i--)
+            {
+                int j = UnityEngine.Random.Range(0, i + 1);
+                RealConstellation t = list[i];
+                list[i] = list[j];
+                list[j] = t;
+            }
+        }
+
+        void OnChoiceSelected(KeywordDefinition item)
+        {
+            if ((State != SessionState.ModeSelect && State != SessionState.RealSelect) || m_ChoiceId != null || item == null)
+                return;
+            m_ChoiceId = item.id;
+            m_ChoiceTime = Now;
+            m_LastActivityTime = Now;
+            m_DidPinchKeyword = true;
+            gestureGuide.Hide();
+            audioManager.PlayKeywordSelect();
+            if (State == SessionState.RealSelect)
+            {
+                for (int i = 0; i < m_RealChoices.Count; i++)
+                {
+                    if (m_RealChoices[i].id == item.id)
+                        m_Real = m_RealChoices[i];
+                }
+            }
+        }
+
+        void UpdateChoice()
+        {
+            if (m_ChoiceId != null)
+            {
+                if (Now - m_ChoiceTime >= config.keywordSelectEffectSeconds)
+                {
+                    if (State == SessionState.ModeSelect)
+                        Go(m_ChoiceId == "mode_real" ? SessionState.RealSelect : SessionState.KeywordSelect);
+                    else
+                        Go(m_Real != null ? SessionState.RealTrace : SessionState.KeywordSelect);
+                }
+                return;
+            }
+
+            float delay = m_DidPinchKeyword ? config.pinchGuideDelaySeconds : config.firstGuideDelaySeconds;
+            if (config.enableGestureGuide && hands.AnyHandTracked && Now - m_LastActivityTime >= delay && choiceSelector.OrbCount > 0)
+                gestureGuide.ShowPinch(choiceSelector.GetOrbPosition(choiceSelector.OrbCount / 2) + Vector3.up * 0.09f);
+            else
+                gestureGuide.Hide();
+
+            UpdateStickyAlert(config.keywordIdleTimeoutSeconds);
+            if (Now - m_LastActivityTime >= config.keywordIdleTimeoutSeconds)
+                Go(SessionState.Idle);
+        }
+
+        // 따라 잇기: 오늘 밤 하늘에서 보이는 모양(기울기 포함) 그대로 체험자 앞 별 구역에 크게 띄운다.
+        void EnterRealTrace()
+        {
+            guide.SetElevation(config.guideElevation);
+            guide.SetTitle(string.Empty);
+            guide.SetHint(config.msgRealTraceHint);
+            List<float> sizes;
+            List<Vector3> directions = ProjectToZone(m_Real, out sizes);
+            starField.SpawnShape(m_AnchorPosition, m_AnchorRotation, directions, sizes, config.realDistractors);
+            drawer.Begin();
+            gestures.ResetGestures();
+            gestures.Detecting = false;
+            m_TraceStep = 0;
+            m_TraceDone = false;
+            SetTraceTarget();
+            if (realFigures != null)
+                realFigures.SetFoundLevel(0.3f);
+        }
+
+        void SetTraceTarget()
+        {
+            int target = m_Real.trace[m_TraceStep];
+            drawer.GuidedTarget = target;
+            starField.PreferredIndex = target;
+            starField.GuideFromIndex = m_TraceStep > 0 ? m_Real.trace[m_TraceStep - 1] : -1;
+        }
+
+        List<Vector3> ProjectToZone(RealConstellation c, out List<float> sizes)
+        {
+            List<Vector2> angles = new List<Vector2>();
+            sizes = new List<float>();
+            Vector3 center = Sky.CenterDirection(c);
+            Vector3 right = Vector3.Cross(Vector3.up, center);
+            right = right.sqrMagnitude < 0.0001f ? Vector3.right : right.normalized;
+            Vector3 up = Vector3.Cross(center, right);
+            Vector2 min = new Vector2(float.MaxValue, float.MaxValue);
+            Vector2 max = new Vector2(float.MinValue, float.MinValue);
+            for (int i = 0; i < c.StarCount; i++)
+            {
+                Vector3 d = Sky.Direction(c.Ra(i), c.Dec(i));
+                float depth = Mathf.Max(0.05f, Vector3.Dot(d, center));
+                Vector2 a = new Vector2(Mathf.Atan(Vector3.Dot(d, right) / depth), Mathf.Atan(Vector3.Dot(d, up) / depth)) * Mathf.Rad2Deg;
+                angles.Add(a);
+                min = Vector2.Min(min, a);
+                max = Vector2.Max(max, a);
+                float bright = Mathf.Clamp01((4.5f - c.Magnitude(i)) / 4.5f);
+                sizes.Add(Mathf.Lerp(config.starSizeRange.x, config.starSizeRange.y * 1.15f, bright));
+            }
+            StarZonePreset zone = config.ActiveStarZone;
+            float height = Mathf.Max(10f, zone.elevationMax - zone.elevationMin - 6f);
+            Vector2 extent = Vector2.Max(max - min, new Vector2(0.5f, 0.5f));
+            float scale = Mathf.Min(config.realFigureWidth / extent.x, height / extent.y, 8f);
+            Vector2 mid = (min + max) * 0.5f;
+            float midElevation = (zone.elevationMin + zone.elevationMax) * 0.5f;
+            List<Vector3> result = new List<Vector3>();
+            for (int i = 0; i < angles.Count; i++)
+            {
+                Vector2 a = (angles[i] - mid) * scale;
+                result.Add(Quaternion.Euler(-(midElevation + a.y), a.x, 0f) * Vector3.forward);
+            }
+            return result;
+        }
+
+        // 아이콘용: 같은 투영을 0~1로
+        List<Vector2> ShapeIconPoints(RealConstellation c)
+        {
+            List<float> unused;
+            List<Vector3> directions = ProjectToZone(c, out unused);
+            List<Vector2> points = new List<Vector2>();
+            Vector2 min = new Vector2(float.MaxValue, float.MaxValue);
+            Vector2 max = new Vector2(float.MinValue, float.MinValue);
+            for (int i = 0; i < directions.Count; i++)
+            {
+                Vector3 d = directions[i];
+                float azimuth = Mathf.Atan2(d.x, d.z);
+                float elevation = Mathf.Asin(Mathf.Clamp(d.y, -1f, 1f));
+                Vector2 p = new Vector2(azimuth * Mathf.Cos(elevation), elevation);
+                points.Add(p);
+                min = Vector2.Min(min, p);
+                max = Vector2.Max(max, p);
+            }
+            float extent = Mathf.Max(max.x - min.x, max.y - min.y, 0.0001f);
+            Vector2 mid = (min + max) * 0.5f;
+            for (int i = 0; i < points.Count; i++)
+                points[i] = (points[i] - mid) / extent + new Vector2(0.5f, 0.5f);
+            return points;
+        }
+
+        void OnRealStarAdded()
+        {
+            m_LastActivityTime = Now;
+            m_DidPinchKeyword = true;
+            if (m_TraceStep > 0)
+                audioManager.PlayLineConnect(m_TraceStep + 1);
+            else
+                audioManager.PlayStarGrab(1);
+            m_TraceStep++;
+            if (m_TraceStep < m_Real.trace.Length)
+            {
+                SetTraceTarget();
+                return;
+            }
+            // 다 이었다: 완성 연출 뒤 실제 자리로 돌려보낸다.
+            m_TraceDone = true;
+            m_TraceDoneTime = Now;
+            drawer.GuidedTarget = -1;
+            starField.PreferredIndex = -1;
+            starField.GuideFromIndex = -1;
+            guide.SetHint(string.Empty);
+            gestureGuide.Hide();
+            audioManager.PlayComplete();
+            completionEffect.Play(drawer.SelectedIndices);
+        }
+
+        void OnGuidedWrong(int index)
+        {
+            if (State != SessionState.RealTrace)
+                return;
+            m_LastActivityTime = Now;
+            guide.FlashAlert(config.msgRealWrong, config.alertSeconds);
+        }
+
+        void UpdateRealTrace()
+        {
+            if (m_TraceDone)
+            {
+                float effect = config.completionStepSeconds * drawer.SelectedIndices.Count + 1.4f;
+                if (Now - m_TraceDoneTime >= effect)
+                    Go(SessionState.RealFly);
+                return;
+            }
+
+            float delay = m_DidPinchKeyword ? config.pinchGuideDelaySeconds : config.firstGuideDelaySeconds;
+            if (config.enableGestureGuide && hands.AnyHandTracked && Now - m_LastActivityTime >= delay && starField.PreferredIndex >= 0)
+                gestureGuide.ShowPinch(starField.GetWorldPosition(starField.PreferredIndex));
+            else
+                gestureGuide.Hide();
+
+            UpdateStickyAlert(config.drawingIdleTimeoutSeconds);
+            if (Now - m_LastActivityTime >= config.drawingIdleTimeoutSeconds)
+                Go(SessionState.Idle);
+        }
+
+        // 완성한 별자리를 오늘 밤 하늘의 실제 자리로 날려 보낸다. 그곳에서 진짜 별들과 겹친다.
+        void EnterRealFly()
+        {
+            m_RealArrived = false;
+            List<Vector3> points = new List<Vector3>();
+            for (int i = 0; i < m_Real.StarCount && i < starField.Count; i++)
+                points.Add(starField.GetWorldPosition(i));
+            List<Vector3> targets = new List<Vector3>();
+            if (realFigures != null)
+                realFigures.GetWorldPoints(m_Real, head.position, targets);
+
+            m_RealSkyCenter = head.position + Sky.CenterDirection(m_Real) * 60f;
+            m_RealDirection = Sky.CompassWord(m_Real);
+            if (skyAscend != null && points.Count >= 2 && targets.Count == points.Count)
+            {
+                skyAscend.Begin(points, head.position, config.realFigureColor);
+                skyAscend.FlyTo(targets, 0.0028f, 0.012f);
+            }
+            completionEffect.Stop();
+            drawer.Clear();
+            starField.Clear();
+
+            if (realRecord != null)
+                realRecord.Record(m_Real.id, m_RealDirection);
+            guide.SetHint(string.Format(config.msgRealFly, m_Real.name, KoreanText.TopicParticle(m_Real.name), m_RealDirection));
+            audioManager.PlayComplete();
+        }
+
+        void OnRealArrived()
+        {
+            if (m_RealArrived)
+                return;
+            m_RealArrived = true;
+            m_RealArriveTime = Now;
+            audioManager.PlayEngraveNote(7);
+            if (realFigures != null)
+            {
+                realFigures.Highlight(m_Real);
+                realFigures.MarkFound(m_Real.id);
+            }
+        }
+
+        void UpdateRealFly()
+        {
+            if (!m_RealArrived && (skyAscend == null || !skyAscend.IsActive))
+                OnRealArrived();
+            if (m_RealArrived && Now - m_RealArriveTime >= config.realLookSeconds)
+                Go(SessionState.RealStory);
+        }
+
+        Quaternion FacingRotation()
+        {
+            Vector3 look = head.forward;
+            Vector3 flat = new Vector3(look.x, 0f, look.z);
+            if (flat.sqrMagnitude < 0.0001f)
+                flat = m_AnchorRotation * Vector3.forward;
+            float pitch = Mathf.Clamp(Mathf.Asin(Mathf.Clamp(look.y, -1f, 1f)) * Mathf.Rad2Deg, -5f, 30f);
+            return Quaternion.LookRotation(flat.normalized, Vector3.up) * Quaternion.Euler(-pitch, 0f, 0f);
+        }
+
+        // 옛이야기: 결과 화면처럼 이름과 이야기를 띄우고 읽어 준다(미리 쓴 이야기라 AI를 부르지 않는다).
+        void EnterRealStory()
+        {
+            guide.SetHint(string.Empty);
+            resultView.Show(m_Real.DisplayName, m_Real.story, head.position, FacingRotation());
+            audioManager.PlayResult();
+            m_NarrationQuietSince = -1f;
+            if (voicePrompts != null && voicePrompts.IsReady(m_Real.story))
+            {
+                voicePrompts.Play(m_Real.story);
+            }
+            else
+            {
+                narration.Play(m_Real.story, ResultView.StoryDelaySeconds);
+                // 다음 사람을 위해 저장해 둔다.
+                if (voicePrompts != null)
+                    voicePrompts.Preload(new[] { m_Real.story });
+            }
+        }
+
+        void UpdateRealStory()
+        {
+            float revealed = ResultView.RevealSeconds(m_Real.story) + 0.8f;
+            bool speaking = narration.IsBusy || (voicePrompts != null && voicePrompts.IsPlaying);
+            if (speaking || StateSeconds < ResultView.StoryDelaySeconds + 0.5f)
+                m_NarrationQuietSince = -1f;
+            else if (m_NarrationQuietSince < 0f)
+                m_NarrationQuietSince = Now;
+            bool quiet = m_NarrationQuietSince >= 0f && Now - m_NarrationQuietSince >= 1.2f;
+            if (StateSeconds >= revealed && (quiet || StateSeconds >= revealed + config.choiceWaitForNarrationSeconds))
+                Go(SessionState.RealEnd);
+        }
+
+        // 마지막: 몇 번째로 찾았는지, 휴대폰에서 다시 보는 주소, 나만의 별자리로 이어 하기
+        void EnterRealEnd()
+        {
+            string name = m_Real.name;
+            int number = realRecord != null ? realRecord.Number : 0;
+            string found = number > 0
+                ? string.Format(config.msgRealFound, name, KoreanText.ObjectParticle(name), number)
+                : string.Format(config.msgRealFoundNoNumber, name, KoreanText.ObjectParticle(name));
+            guide.SetTitle(found);
+            guide.SetHint(string.Format(config.msgRealFindCard, config.findAddress, name, KoreanText.ObjectParticle(name)));
+
+            Vector3 center = ZonePoint(config.ActiveStarZone.elevationMin - config.finishButtonDrop);
+            Vector3 side = m_AnchorRotation * Vector3.right * (config.choiceButtonSpacing * 0.5f);
+            redoButton.SetLabel(config.msgRealDone);
+            confirmButton.SetLabel(config.msgRealContinue);
+            redoButton.Show(center - side, m_AnchorRotation);
+            confirmButton.Show(center + side, m_AnchorRotation);
+            if (config.narrateFindAddress)
+                narration.Play(string.Format(config.msgRealFindNarration, config.findAddressSpoken), 0.5f);
+        }
+
+        void UpdateRealEnd()
+        {
+            if (config.enableGestureGuide && hands.AnyHandTracked && StateSeconds >= 6f && Now - m_LastActivityTime >= 4f)
+                gestureGuide.ShowPinch(confirmButton.Position);
+            if (StateSeconds >= config.realEndSeconds && Now - m_LastActivityTime >= 4f)
+                Go(SessionState.Idle);
         }
 
         // ================================================================ 무인 운영
@@ -974,7 +1503,8 @@ namespace Constellation
         {
             m_LastActivityTime = Now;
             // 손으로 무언가를 고르는 상태에서만 핀치 소리를 낸다.
-            if (State == SessionState.KeywordSelect || State == SessionState.Drawing)
+            if (State == SessionState.KeywordSelect || State == SessionState.Drawing || State == SessionState.ModeSelect
+                || State == SessionState.RealSelect || State == SessionState.RealTrace)
                 audioManager.PlayPinch();
         }
 
@@ -999,6 +1529,11 @@ namespace Constellation
 
         void OnStarAdded(int count)
         {
+            if (State == SessionState.RealTrace)
+            {
+                OnRealStarAdded();
+                return;
+            }
             if (State != SessionState.Drawing)
                 return;
             // 핀치를 놓는 순간 이어졌다면(손이 이미 펴져 있다) 끌어서 이은 것이다. 집는 순간 이어지면 핀치 중이다.
@@ -1212,6 +1747,15 @@ namespace Constellation
             m_VoiceSaid.Clear();
             if (voicePrompts != null)
                 voicePrompts.Stop();
+            m_ChoiceId = null;
+            m_Real = null;
+            m_RealChoices.Clear();
+            m_TraceDone = false;
+            m_RealArrived = false;
+            if (choiceSelector != null)
+                choiceSelector.Hide();
+            if (realRecord != null)
+                realRecord.Clear();
             if (edgeArrow != null)
                 edgeArrow.Clear();
             resultView.Hide();

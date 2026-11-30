@@ -22,6 +22,12 @@ namespace Constellation
             return HasFinalConsonant(word) ? "이" : "가";
         }
 
+        /// <summary>은/는</summary>
+        public static string TopicParticle(string word)
+        {
+            return HasFinalConsonant(word) ? "은" : "는";
+        }
+
         /// <summary>을/를</summary>
         public static string ObjectParticle(string word)
         {

@@ -18,6 +18,11 @@ namespace Constellation
         public event Action<int> Undone;
         /// <summary>핀치했지만 잡기 반경 안에 별이 없었을 때. 인자는 연달아 빗나간 횟수.</summary>
         public event Action<int> Missed;
+        /// <summary>따라 잇기에서 깜빡이는 별이 아닌 별을 집었을 때(집은 별 번호).</summary>
+        public event Action<int> GuidedWrong;
+
+        /// <summary>따라 잇기: 이 별만 이을 수 있다. -1이면 자유롭게 잇는다.</summary>
+        public int GuidedTarget { get; set; } = -1;
 
         ConstellationConfig m_Config;
         HandInput m_Hands;
@@ -105,6 +110,7 @@ namespace Constellation
         /// <summary>선과 선택을 모두 지운다.</summary>
         public void Clear()
         {
+            GuidedTarget = -1;
             m_Active = false;
             m_Selected.Clear();
             m_Unique = 0;
@@ -241,6 +247,21 @@ namespace Constellation
             if (index < 0)
                 return;
 
+            // 따라 잇기: 깜빡이는 별만 잇는다. 이미 이은 별로 되돌아가는 걸음도 머무를 필요 없이 바로 잇는다.
+            bool guided = GuidedTarget >= 0;
+            if (guided && index != GuidedTarget)
+            {
+                if (Time.unscaledTime >= m_NextMaxNotice)
+                {
+                    m_NextMaxNotice = Time.unscaledTime + 1.2f;
+                    if (GuidedWrong != null)
+                        GuidedWrong(index);
+                }
+                return;
+            }
+            if (guided)
+                requireDwell = false;
+
             bool already = m_StarField.IsSelected(index);
             if (already)
             {
@@ -261,7 +282,7 @@ namespace Constellation
             }
 
             // 새 별은 별 개수 한도로, 이미 이은 별을 다시 이을 때는 선 개수 한도(별 한도의 두 배)로 막는다.
-            if ((!already && m_Unique >= m_Config.maxStars) || m_Selected.Count >= m_Config.maxStars * 2)
+            if (!guided && ((!already && m_Unique >= m_Config.maxStars) || m_Selected.Count >= m_Config.maxStars * 2))
             {
                 // 끌고 있는 동안 매 프레임 알리지 않도록 간격을 둔다.
                 if (Time.unscaledTime >= m_NextMaxNotice)

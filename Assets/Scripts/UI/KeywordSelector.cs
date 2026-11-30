@@ -27,6 +27,7 @@ namespace Constellation
         HandInput m_Hands;
         Transform m_Root;
         Orb[] m_Orbs;
+        float m_Spacing;
         bool m_Visible;
         int m_Chosen = -1;
         float m_ChosenTime;
@@ -36,8 +37,21 @@ namespace Constellation
             m_Config = config;
             m_Hands = hands;
             m_Hands.PinchStarted += OnPinchStarted;
-            Build();
+            m_Root = new GameObject("Keyword Orbs").transform;
+            m_Root.SetParent(transform, false);
+            Build(m_Config.keywords ?? new KeywordDefinition[0], null, m_Config.keywordSpacing);
             m_Root.gameObject.SetActive(false);
+        }
+
+        /// <summary>
+        /// 고를 거리를 바꾼다(모드 고르기, 진짜 별자리 고르기에 같은 화면을 쓴다).
+        /// icons가 null이거나 칸이 비어 있으면 id로 그린 아이콘을 쓴다.
+        /// </summary>
+        public void SetItems(KeywordDefinition[] items, Texture2D[] icons, float spacing)
+        {
+            for (int i = m_Root.childCount - 1; i >= 0; i--)
+                Destroy(m_Root.GetChild(i).gameObject);
+            Build(items ?? new KeywordDefinition[0], icons, spacing);
         }
 
         void OnDestroy()
@@ -46,12 +60,9 @@ namespace Constellation
                 m_Hands.PinchStarted -= OnPinchStarted;
         }
 
-        void Build()
+        void Build(KeywordDefinition[] keywords, Texture2D[] icons, float spacing)
         {
-            m_Root = new GameObject("Keyword Orbs").transform;
-            m_Root.SetParent(transform, false);
-
-            KeywordDefinition[] keywords = m_Config.keywords ?? new KeywordDefinition[0];
+            m_Spacing = spacing;
             m_Orbs = new Orb[keywords.Length];
             float iconSize = m_Config.keywordIconSize;
             for (int i = 0; i < keywords.Length; i++)
@@ -62,7 +73,7 @@ namespace Constellation
                 orb.transform.SetParent(m_Root, false);
 
                 // 체험자를 둥글게 감싸도록 호 위에 놓는다.
-                float offset = (i - (keywords.Length - 1) * 0.5f) * m_Config.keywordSpacing;
+                float offset = (i - (keywords.Length - 1) * 0.5f) * spacing;
                 float angle = offset / Mathf.Max(0.1f, m_Config.keywordDistance);
                 Vector3 local = new Vector3(Mathf.Sin(angle), 0f, Mathf.Cos(angle)) * m_Config.keywordDistance;
                 orb.transform.localPosition = local;
@@ -71,12 +82,14 @@ namespace Constellation
                 orb.halo = GlowSprite.Create("Halo", orb.transform, iconSize * 2.1f, keywords[i].color, 0f);
                 orb.halo.SetCore(0.12f);
                 orb.icon = GlowSprite.Create("Icon", orb.transform, iconSize, keywords[i].color, 0f);
-                orb.icon.SetShapeTexture(IconPainter.Get(keywords[i].id));
+                Texture2D icon = icons != null && i < icons.Length && icons[i] != null ? icons[i] : IconPainter.Get(keywords[i].id);
+                orb.icon.SetShapeTexture(icon);
 
                 float labelSize = iconSize * 0.3f;
-                orb.label = TextFactory.Create("Label", orb.transform, labelSize, new Vector2(m_Config.keywordSpacing * 1.4f, labelSize * 2f),
-                    TextAlignmentOptions.Center, m_Config.textColor);
-                orb.label.transform.localPosition = new Vector3(0f, -iconSize * 0.95f, 0f);
+                orb.label = TextFactory.Create("Label", orb.transform, labelSize, new Vector2(spacing * 0.95f, labelSize * 5f),
+                    TextAlignmentOptions.Top, m_Config.textColor);
+                orb.label.richText = true; // 두 번째 줄(설명)을 작게 쓴다
+                orb.label.transform.localPosition = new Vector3(0f, -iconSize * 0.75f - labelSize * 2.5f, 0f);
                 orb.label.text = keywords[i].label;
                 orb.label.alpha = 0f;
 

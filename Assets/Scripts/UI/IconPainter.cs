@@ -54,6 +54,58 @@ namespace Constellation
             return texture;
         }
 
+        /// <summary>
+        /// 별자리 모양 아이콘. points는 0~1(위가 +y), lines는 points 번호 두 개씩.
+        /// </summary>
+        public static Texture2D GetShape(string key, IList<Vector2> points, IList<int> lines)
+        {
+            string cacheKey = "shape:" + key;
+            Texture2D texture;
+            if (s_Cache.TryGetValue(cacheKey, out texture) && texture != null)
+                return texture;
+
+            texture = new Texture2D(k_Size, k_Size, TextureFormat.RGBA32, false);
+            texture.name = "Icon " + cacheKey;
+            texture.wrapMode = TextureWrapMode.Clamp;
+            texture.filterMode = FilterMode.Bilinear;
+            Color32[] pixels = new Color32[k_Size * k_Size];
+            const float line = 0.035f;
+            const float dot = 0.075f;
+            for (int y = 0; y < k_Size; y++)
+            {
+                for (int x = 0; x < k_Size; x++)
+                {
+                    // 0~1 좌표에 여백 12%
+                    float u = ((x + 0.5f) / k_Size - 0.12f) / 0.76f;
+                    float v = ((y + 0.5f) / k_Size - 0.12f) / 0.76f;
+                    float value = 0f;
+                    for (int i = 0; i + 1 < lines.Count; i += 2)
+                    {
+                        float d = SegmentDistance(u, v, points[lines[i]], points[lines[i + 1]]);
+                        value = Mathf.Max(value, Mathf.Clamp01((line - d) / 0.012f + 0.5f) * 0.75f);
+                    }
+                    for (int i = 0; i < points.Count; i++)
+                    {
+                        float d = Mathf.Sqrt((u - points[i].x) * (u - points[i].x) + (v - points[i].y) * (v - points[i].y));
+                        value = Mathf.Max(value, Mathf.Clamp01((dot - d) / 0.015f + 0.5f));
+                    }
+                    pixels[y * k_Size + x] = new Color32(255, 255, 255, (byte)(255 * value));
+                }
+            }
+            texture.SetPixels32(pixels);
+            texture.Apply(false, false);
+            s_Cache[cacheKey] = texture;
+            return texture;
+        }
+
+        static float SegmentDistance(float u, float v, Vector2 a, Vector2 b)
+        {
+            Vector2 p = new Vector2(u, v);
+            Vector2 ab = b - a;
+            float t = ab.sqrMagnitude > 0.000001f ? Mathf.Clamp01(Vector2.Dot(p - a, ab) / ab.sqrMagnitude) : 0f;
+            return Vector2.Distance(p, a + ab * t);
+        }
+
         // u, v는 -1~1. 위쪽이 +v.
         static bool Inside(string key, float u, float v)
         {
@@ -62,6 +114,8 @@ namespace Constellation
                 case "wish": return Sparkle(u, v);
                 case "adventure": return Compass(u, v);
                 case "loved_one": return Heart(u, v);
+                case "mode_own": return Sparkle(u, v);
+                case "mode_real": return Telescope(u, v);
                 default: return u * u + v * v < 0.5f;
             }
         }
@@ -91,6 +145,19 @@ namespace Constellation
             bool needle = Mathf.Abs(nu) / 0.2f + Mathf.Abs(nv) / 0.68f < 1f;
             bool hub = r < 0.07f;
             return ring || (needle && !hub);
+        }
+
+        // 망원경: 비스듬한 통 + 다리
+        static bool Telescope(float u, float v)
+        {
+            const float cos = 0.8660f;
+            const float sin = 0.5f;
+            float nu = u * cos - v * sin;
+            float nv = u * sin + v * cos;
+            float half = Mathf.Lerp(0.13f, 0.21f, Mathf.Clamp01((nu + 0.7f) / 1.4f));
+            bool tube = Mathf.Abs(nu) < 0.7f && Mathf.Abs(nv - 0.12f) < half;
+            bool legs = v < -0.05f && v > -0.85f && (Mathf.Abs(u + 0.05f + (v + 0.05f) * 0.45f) < 0.06f || Mathf.Abs(u + 0.05f - (v + 0.05f) * 0.45f) < 0.06f);
+            return tube || legs;
         }
 
         // 하트 곡선 (x² + y² − 1)³ − x²y³ < 0

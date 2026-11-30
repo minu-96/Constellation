@@ -41,6 +41,9 @@ namespace Constellation
 
             KeywordSelector keywordSelector = Create<KeywordSelector>("Keyword Selector");
             keywordSelector.Init(config, hands);
+            // 모드 고르기와 진짜 별자리 고르기에 쓰는 두 번째 고르기 화면
+            KeywordSelector choiceSelector = Create<KeywordSelector>("Choice Selector");
+            choiceSelector.Init(config, hands);
 
             StarField starField = Create<StarField>("Star Field");
             starField.Init(config);
@@ -100,6 +103,10 @@ namespace Constellation
             sharedSky.Init(config, headCamera.transform);
             SkyAscend skyAscend = Create<SkyAscend>("Sky Ascend");
             skyAscend.Init(config);
+            RealFigures realFigures = Create<RealFigures>("Real Figures");
+            realFigures.Init(config, headCamera.transform);
+            RealRecordService realRecord = Create<RealRecordService>("Real Records");
+            realRecord.Init(config);
 
             SessionController session = Create<SessionController>("Session Controller");
             session.config = config;
@@ -126,6 +133,9 @@ namespace Constellation
             session.skyAscend = skyAscend;
             session.voicePrompts = voicePrompts;
             session.edgeArrow = edgeArrow;
+            session.choiceSelector = choiceSelector;
+            session.realFigures = realFigures;
+            session.realRecord = realRecord;
             session.keywordSky = keywordSky;
             session.audioManager = audioManager;
             session.Begin();
