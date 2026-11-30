@@ -22,6 +22,14 @@ namespace Constellation
             get { return UnityEditor.SessionState.GetBool(RequestKey, false); }
         }
 
+        /// <summary>촬영 중이면 true. 이때 카드 업로드와 진짜 별자리 기록은 서버에 쓰지 않고 성공한 것처럼 꾸민다.</summary>
+        public static bool Active { get; private set; }
+
+        void OnDestroy()
+        {
+            Active = false;
+        }
+
         // 이을 별(줄 × 칸 배치 기준). 지그재그로 올라가는 모양이 되게 골랐다.
         static readonly int[] k_StarPath = { 3, 14, 5, 16, 7, 26 };
 
@@ -43,6 +51,7 @@ namespace Constellation
             m_Head = head;
 
             UnityEditor.SessionState.SetBool(RequestKey, false);
+            Active = true;
             m_Script = new HandInput.SimScript();
             m_Hands.Script = m_Script;
             Directory.CreateDirectory(OutputFolder);
@@ -71,15 +80,16 @@ namespace Constellation
             if (m_Session.State == SessionState.ModeSelect && m_Session.choiceSelector != null)
             {
                 yield return new WaitForSeconds(1.2f);
-                m_Script.point = m_Session.choiceSelector.GetOrbPosition(0) + Vector3.up * 0.06f;
-                yield return new WaitForSeconds(0.6f);
+                // 아이콘과 설명이 다 보이게 조금 내려다보고, 손은 옆에서 다가가 글자를 가리지 않게 한다.
+                m_Script.pitch = k_ChoicePitch;
+                yield return HoverFromSide(m_Session.choiceSelector.GetOrbPosition(0));
                 yield return Shot("02a_mode");
                 yield return PinchAt(m_Session.choiceSelector.GetOrbPosition(0));
             }
             yield return WaitForState(SessionState.KeywordSelect, 5f);
             yield return new WaitForSeconds(1.2f);
-            m_Script.point = m_Keywords.GetOrbPosition(0) + Vector3.up * 0.06f;
-            yield return new WaitForSeconds(0.6f);
+            m_Script.pitch = k_ChoicePitch;
+            yield return HoverFromSide(m_Keywords.GetOrbPosition(0));
             yield return Shot("02_keyword");
 
             // 3. 키워드 하나를 집는다 → 별이 나타난다.
@@ -124,21 +134,43 @@ namespace Constellation
             yield return new WaitForSeconds(0.45f);
             yield return Shot("06_complete");
 
-            // 6. 결과 화면
+            // 6. 결과 화면(이야기가 다 나온 뒤), 그리고 고르기 버튼이 뜬 뒤
             yield return WaitForState(SessionState.Result, m_Config.aiTimeoutSeconds + 6f);
-            m_Script.pitch = 14f;
+            m_Script.pitch = 0f;
             yield return new WaitForSeconds(6f);
             yield return Shot("07_result");
+            float until = Time.unscaledTime + 60f;
+            while (m_Session.State == SessionState.Result && !m_Session.confirmButton.IsVisible && Time.unscaledTime < until)
+                yield return null;
+            if (m_Session.State == SessionState.Result)
+            {
+                m_Script.pitch = -14f;
+                yield return new WaitForSeconds(1.5f);
+                yield return Shot("07b_choice");
+                yield return PinchAt(m_Session.confirmButton.Position);
+            }
 
-            // 7. 카드(서버가 연결되어 있지 않으면 건너뛴다)
-            yield return WaitForState(SessionState.Card, m_Config.resultSeconds + 2f);
+            // 7. 하늘에 올리기와 마지막 화면('내 별자리 찾기' 주소). 촬영 중에는 서버에 올리지 않고 성공한 것처럼 보여 준다.
+            yield return WaitForState(SessionState.Card, m_Config.choiceTimeoutSeconds + 2f);
             if (m_Session.State == SessionState.Card)
             {
-                m_Script.pitch = 0f;
+                m_Script.pitch = 10f;
                 yield return new WaitForSeconds(2.5f);
                 if (m_Session.State == SessionState.Card)
                     yield return Shot("08_card");
+                until = Time.unscaledTime + m_Config.ascendWaitMaxSeconds + m_Config.ascendSeconds + 6f;
+                while (m_Session.State == SessionState.Card && !m_Session.FinalShown && Time.unscaledTime < until)
+                    yield return null;
+                if (m_Session.FinalShown)
+                {
+                    yield return new WaitForSeconds(1.5f);
+                    yield return Shot("09_final");
+                }
             }
+
+            // 8. 진짜 별자리 한 바퀴: 대기 화면으로 돌아오면 다시 손을 들어 '진짜 별자리'를 고른다.
+            if (m_Session.choiceSelector != null && m_Config.enableRealMode)
+                yield return RunRealMode();
 
             Debug.Log("[Constellation] 스크린샷 촬영 끝. 폴더: " + Path.GetFullPath(OutputFolder));
             m_Hands.Script = null;
@@ -148,6 +180,78 @@ namespace Constellation
                 UnityEditor.EditorApplication.Exit(0);
             else
                 UnityEditor.EditorApplication.isPlaying = false;
+        }
+
+        IEnumerator RunRealMode()
+        {
+            m_Script.handVisible = false;
+            yield return WaitForState(SessionState.Idle, m_Config.cardSeconds + 6f);
+            if (m_Session.State != SessionState.Idle)
+                yield break;
+            yield return new WaitForSeconds(1.5f);
+            m_Script.pitch = 8f;
+            m_Script.handVisible = true;
+            m_Script.point = InFront(0.4f, -0.1f);
+            yield return WaitForState(SessionState.ModeSelect, 6f);
+            if (m_Session.State != SessionState.ModeSelect)
+                yield break;
+            yield return new WaitForSeconds(1.2f);
+            yield return PinchAt(m_Session.choiceSelector.GetOrbPosition(1));
+
+            // 오늘 밤 별자리 고르기
+            yield return WaitForState(SessionState.RealSelect, 5f);
+            yield return new WaitForSeconds(1.2f);
+            m_Script.pitch = k_ChoicePitch;
+            yield return HoverFromSide(m_Session.choiceSelector.GetOrbPosition(0));
+            yield return Shot("10_real_select");
+            yield return PinchAt(m_Session.choiceSelector.GetOrbPosition(0));
+
+            // 깜빡이는 별을 차례로 집어 잇는다.
+            yield return WaitForState(SessionState.RealTrace, 6f);
+            m_Script.pitch = 20f;
+            yield return new WaitForSeconds(1.2f);
+            float until = Time.unscaledTime + 40f;
+            int traced = 0;
+            while (m_Session.State == SessionState.RealTrace && Time.unscaledTime < until)
+            {
+                int next = m_Stars.PreferredIndex;
+                if (next < 0 || next >= m_Stars.Count)
+                {
+                    yield return null;
+                    continue;
+                }
+                yield return PinchAt(m_Stars.GetWorldPosition(next));
+                traced++;
+                if (traced == 2)
+                    yield return Shot("11_real_trace");
+            }
+
+            // 옛이야기와 마지막 화면(찾기 주소)
+            m_Script.handVisible = false;
+            yield return WaitForState(SessionState.RealStory, 20f);
+            m_Script.pitch = 4f;
+            yield return new WaitForSeconds(5f);
+            yield return Shot("12_real_story");
+            yield return WaitForState(SessionState.RealEnd, 60f);
+            if (m_Session.State == SessionState.RealEnd)
+            {
+                m_Script.pitch = -10f;
+                yield return new WaitForSeconds(2.5f);
+                yield return Shot("13_real_end");
+            }
+        }
+
+        // 아이콘을 고르는 화면을 찍을 때의 고개 각도. 아이콘이 시선 아래에 있어 내려다보지 않으면 화면 아래로 잘린다.
+        const float k_ChoicePitch = -18f;
+
+        // 손을 아이콘 오른쪽 아래에서 다가가게 해, 손이 아이콘 아래의 설명 글자를 가리지 않게 한다.
+        IEnumerator HoverFromSide(Vector3 orb)
+        {
+            Vector3 right = m_Head.right;
+            right.y = 0f;
+            right = right.sqrMagnitude > 0.0001f ? right.normalized : Vector3.right;
+            m_Script.point = orb + right * 0.05f + Vector3.up * 0.015f + (m_Head.position - orb).normalized * 0.03f;
+            yield return new WaitForSeconds(0.8f);
         }
 
         // 머리 앞(시선 방향이 아니라 수평 정면) 기준의 한 점

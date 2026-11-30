@@ -51,6 +51,7 @@ namespace Constellation
         float m_Dim = 1f;
         float m_DimTarget = 1f;
         float m_Collapse;
+        float m_Floor = float.NaN;
 
         const float k_FadeSpeed = 4f;
 
@@ -67,6 +68,9 @@ namespace Constellation
             Vector2 box = new Vector2(size * 26f, size * 3f);
             m_Title = TextFactory.Create("Title", m_Panel, size * 2.2f, new Vector2(size * 40f, size * 4f), TextAlignmentOptions.Center, config.textAccentColor);
             m_Title.transform.localPosition = new Vector3(0f, size * 3.4f, 0f);
+            // 제목은 한 줄로 둔다. 두 줄로 꺾이면 아래 줄이 안내 문구와 겹친다. 길면 글자를 줄인다.
+            m_Title.textWrappingMode = TextWrappingModes.NoWrap;
+            TextFactory.EnableAutoSize(m_Title, size * 1.4f, size * 2.2f);
             m_Hint = TextFactory.Create("Hint", m_Panel, size, box, TextAlignmentOptions.Center, config.textColor);
             m_Hint.transform.localPosition = Vector3.zero;
             m_Alert = TextFactory.Create("Alert", m_Panel, size * 1.1f, box, TextAlignmentOptions.Center, config.textAccentColor);
@@ -140,6 +144,20 @@ namespace Constellation
         public void SetElevation(float degrees)
         {
             m_Elevation = degrees;
+        }
+
+        /// <summary>
+        /// 안내가 이 높이(도)보다 내려가지 않게 한다. 고르기 버튼이 떠 있을 때, 버튼을 보려고 내려다봐도
+        /// 시선을 따라 내려온 자막이 버튼을 덮지 않게 버튼 위에 붙잡아 둔다. NaN이면 풀린다.
+        /// </summary>
+        public void SetFloor(float degrees)
+        {
+            m_Floor = degrees;
+        }
+
+        public void ClearFloor()
+        {
+            m_Floor = float.NaN;
         }
 
         /// <summary>마지막으로 체험자가 무언가를 한 시각(접힌 안내를 다시 펼치는 데 쓴다).</summary>
@@ -232,24 +250,43 @@ namespace Constellation
             if (!m_Backdrop.enabled)
                 return;
 
-            // 글자 길이에 맞춰 띠의 크기를 바꾼다(경고가 있으면 두 줄을 감싼다).
+            // 글자 크기에 맞춰 띠를 키운다. 여러 줄(주소 안내 등)이면 줄 수만큼 높이를 늘려 글자가 띠 밖으로 나가지 않게 한다.
             float size = m_Config.guideTextSize;
-            float width = Mathf.Max(PreferredWidth(m_Hint), PreferredWidth(m_Alert)) + size * 1.6f;
-            width = Mathf.Clamp(width, size * 6f, size * 28f);
-            bool withAlert = m_ShownAlert.Length > 0;
-            float height = withAlert ? size * 5.2f : size * 2.4f;
+            float pad = size * 0.8f;
+            float hintW, hintH, alertW, alertH;
+            Measure(m_Hint, out hintW, out hintH);
+            Measure(m_Alert, out alertW, out alertH);
+            float width = Mathf.Max(hintW, alertW) + pad * 2f;
+            width = Mathf.Clamp(width, size * 6f, m_Hint.rectTransform.sizeDelta.x * m_Hint.transform.localScale.x + pad * 2f);
+            // 글자는 가운데 정렬이라 hint는 0을 중심으로, alert는 그 아래(alert 위치)를 중심으로 위아래로 퍼진다.
+            float hintY = m_Hint.transform.localPosition.y;
+            float alertY = m_Alert.transform.localPosition.y;
+            float top = float.MinValue, bottom = float.MaxValue;
+            if (hintH > 0f) { top = Mathf.Max(top, hintY + hintH * 0.5f); bottom = Mathf.Min(bottom, hintY - hintH * 0.5f); }
+            if (alertH > 0f) { top = Mathf.Max(top, alertY + alertH * 0.5f); bottom = Mathf.Min(bottom, alertY - alertH * 0.5f); }
+            if (top < bottom)
+            {
+                top = size * 0.6f;
+                bottom = -size * 0.6f;
+            }
+            float height = Mathf.Max(top - bottom + pad * 1.4f, size * 2.4f);
             m_Backdrop.transform.localScale = new Vector3(width, height, 1f);
-            m_Backdrop.transform.localPosition = new Vector3(0f, withAlert ? -size * 1.2f : 0f, 0.01f);
+            m_Backdrop.transform.localPosition = new Vector3(0f, (top + bottom) * 0.5f, 0.01f);
             Color color = new Color(0.02f, 0.03f, 0.09f, 0.6f * m_BackdropAlpha);
             m_BackdropMaterial.SetColor(VisualFactory.ColorId, color);
         }
 
-        static float PreferredWidth(TextMeshPro text)
+        // 글상자 너비에서 줄을 바꿨을 때 실제로 차지하는 크기(m). 보이지 않으면 0.
+        static void Measure(TextMeshPro text, out float width, out float height)
         {
+            width = 0f;
+            height = 0f;
             if (text == null || string.IsNullOrEmpty(text.text) || text.alpha <= 0.01f)
-                return 0f;
-            Vector2 preferred = text.GetPreferredValues(text.text, text.rectTransform.sizeDelta.x, 0f);
-            return Mathf.Min(preferred.x, text.rectTransform.sizeDelta.x) * text.transform.localScale.x;
+                return;
+            float boxWidth = text.rectTransform.sizeDelta.x;
+            Vector2 preferred = text.GetPreferredValues(text.text, boxWidth, 0f);
+            width = Mathf.Min(preferred.x, boxWidth) * text.transform.localScale.x;
+            height = preferred.y * text.transform.localScale.y;
         }
 
         // 문구가 바뀌면 먼저 흐려졌다가 새 문구로 다시 나타난다.
@@ -289,7 +326,8 @@ namespace Constellation
 
             // 대기 화면 제목은 시선 높이 가까이, 체험 중 안내는 시선에서 조금 아래.
             float offset = m_TitleText.Length > 0 ? m_Config.guideGazeOffsetIdle : m_Config.guideGazeOffset;
-            float elevation = Mathf.Clamp(pitch + offset, m_Config.guideMinElevation, m_Config.guideMaxElevation);
+            float minElevation = float.IsNaN(m_Floor) ? m_Config.guideMinElevation : Mathf.Max(m_Config.guideMinElevation, m_Floor);
+            float elevation = Mathf.Clamp(pitch + offset, minElevation, Mathf.Max(minElevation, m_Config.guideMaxElevation));
             Vector3 desired = Quaternion.LookRotation(flat, Vector3.up) * Quaternion.Euler(-elevation, 0f, 0f) * Vector3.forward;
 
             if (!m_Placed)

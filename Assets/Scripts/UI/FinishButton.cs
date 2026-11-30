@@ -64,6 +64,8 @@ namespace Constellation
         }
 
         public Vector3 Position { get { return m_Root.position; } }
+        /// <summary>떠 있어서 집을 수 있는지(나타나는 중이면 false).</summary>
+        public bool IsVisible { get { return m_Visible && m_Level >= 0.5f; } }
 
         /// <summary>별 아래 글자를 바꾼다('완성' 대신 '남기기', '다시 만들기' 등으로 쓸 때).</summary>
         public void SetLabel(string label)

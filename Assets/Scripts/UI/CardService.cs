@@ -86,7 +86,8 @@ namespace Constellation
             m_Root.SetParent(transform, false);
 
             bool withQr = m_Config.showQrInHeadset;
-            float width = withQr ? k_PanelWidth : k_PanelWidth * 0.56f;
+            // QR이 없을 때는 주소 한 줄이 크게 들어가도록 조금 넓게 잡는다.
+            float width = withQr ? k_PanelWidth : k_PanelWidth * 0.68f;
             float height = withQr ? k_PanelHeight : k_PanelHeight * 1.12f;
             VisualFactory.CreatePanel("Background", m_Root, new Vector2(width, height), new Color(0.03f, 0.04f, 0.11f, 0.86f), null)
                 .transform.localPosition = new Vector3(0f, withQr ? 0f : -0.04f, 0.01f);
@@ -121,8 +122,9 @@ namespace Constellation
             {
                 // 주소를 크게: 휴대폰에 옮겨 칠 수 있게 또박또박 보여 준다.
                 m_Story.gameObject.SetActive(false);
-                m_Caption = TextFactory.Create("Card Caption", m_Root, 0.03f, new Vector2(0.64f, 0.2f), TextAlignmentOptions.Top, m_Config.textColor);
-                TextFactory.EnableAutoSize(m_Caption, 0.02f, 0.03f);
+                // 주소는 혼자 한 줄(msgFindCard)이라 넉넉한 크기로 보여 준다. 패널 아래쪽의 빈 자리까지 쓴다.
+                m_Caption = TextFactory.Create("Card Caption", m_Root, 0.038f, new Vector2(0.78f, 0.24f), TextAlignmentOptions.Top, m_Config.textColor);
+                TextFactory.EnableAutoSize(m_Caption, 0.022f, 0.038f);
                 m_Caption.richText = true; // 주소를 굵게(<b>) 보여 준다
                 m_Caption.transform.localPosition = new Vector3(0f, -0.255f, 0f);
             }
@@ -136,6 +138,16 @@ namespace Constellation
             m_CardUrl = null;
             CardNumber = 0;
 
+#if UNITY_EDITOR
+            // 스크린샷 촬영 중에는 실제 서버(모두의 하늘, 카드 목록)에 시험 별자리를 올리지 않고 성공한 것처럼 보여 준다.
+            if (ScreenshotDirector.Active)
+            {
+                m_CardUrl = "https://" + m_Config.findAddress + "/";
+                CardNumber = 128;
+                m_State = UploadState.Ready;
+                return;
+            }
+#endif
             AppSecrets secrets = AppSecrets.Load();
             if (!secrets.IsConfigured || jpeg == null || jpeg.Length == 0)
             {

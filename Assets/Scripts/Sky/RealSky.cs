@@ -39,7 +39,7 @@ namespace Constellation
     /// 실제 밤하늘. 오늘 날짜 저녁(config.realSkyHour시) 서울 하늘에서 별과 별자리가 어디에 있는지 계산한다.
     /// 별 목록과 별자리 선은 d3-celestial(BSD-3-Clause, (c) 2015 Olaf Frohn)에서 tools/build_real_sky.py로 추렸다.
     ///
-    /// 방향은 체험 공간 기준이다. config.realSkyForwardAzimuth(기본 180 = 남쪽)가 월드 +Z(정면)에 온다.
+    /// 방향은 체험 공간 기준이다. config.realSkyForwardAzimuth(기본 90 = 동쪽, 은하수가 정면에서 떠오른다)가 월드 +Z(정면)에 온다.
     /// 강의실의 실제 방위와는 맞추지 않는다(헤드셋이 어느 쪽을 보고 켜질지 모르기 때문이다).
     /// 별자리가 하늘을 도는 움직임은 넣지 않는다. 앱을 켤 때 한 번 계산한 하늘을 쓴다.
     /// </summary>

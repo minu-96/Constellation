@@ -64,6 +64,10 @@ namespace Constellation
         bool m_ChoiceShown;
         // 낭독이 조용해진 시각(고르기 버튼은 낭독이 끝나고 잠시 뒤에 띄운다)
         float m_NarrationQuietSince = -1f;
+        // 이번 이야기를 목소리로 들었는지. 못 들었으면(낭독 실패·서버 없음) 글을 읽을 시간을 더 준다.
+        bool m_NarrationHeard;
+        // 낭독이 없을 때 이야기를 읽는 속도(글자/초). 화면에 다 나오는 속도(28자/초)보다 훨씬 느리다.
+        const float k_ReadCharsPerSecond = 12f;
         // 튜토리얼: 이번 체험에서 이미 해낸 동작(해낸 동작은 시범을 늦게 보여 준다)
         bool m_DidPinchKeyword;
         bool m_DidDrag;
@@ -77,6 +81,8 @@ namespace Constellation
         bool m_AscendLaunched;
         int m_AscendNumber;
         bool m_FinalShown;
+        /// <summary>'나만의 별자리' 마지막 화면(찾기 주소)이 떠 있는지. 스크린샷 촬영에서 쓴다.</summary>
+        public bool FinalShown { get { return State == SessionState.Card && m_FinalShown; } }
         float m_FinalShownTime;
         bool m_AddedToSky;
 
@@ -195,6 +201,7 @@ namespace Constellation
         {
             SessionState previous = State;
             Exit(previous);
+            guide.ClearFloor();
             State = next;
             m_StateEnterTime = Now;
             m_LastActivityTime = Now;
@@ -322,6 +329,7 @@ namespace Constellation
                     resultView.Show(m_ResultName, m_ResultStory, m_AnchorPosition, m_AnchorRotation);
                     m_ChoiceShown = false;
                     m_NarrationQuietSince = -1f;
+                    m_NarrationHeard = false;
                     // 고르기를 쓰지 않으면 예전처럼 바로 올린다. 쓰면 '남기기'를 고른 뒤에 올린다(다시 만들면 올리지 않는다).
                     if (!config.enableRedoChoice)
                         cardService.Prepare(m_Keyword.id, m_ResultName, m_ResultStory, m_CaptureJpeg, m_Shape);
@@ -684,7 +692,9 @@ namespace Constellation
             // 낭독이 없거나 실패했으면 글자가 다 나온 뒤에 띄운다. 낭독이 너무 길어지면 기다리지 않는다.
             if (!m_ChoiceShown)
             {
-                float revealed = ResultView.RevealSeconds(m_ResultStory) + 0.8f;
+                if (narration.IsBusy)
+                    m_NarrationHeard = true;
+                float revealed = StoryReadSeconds(m_ResultStory, m_NarrationHeard);
                 if (narration.IsBusy || StateSeconds < ResultView.StoryDelaySeconds + 0.5f)
                     m_NarrationQuietSince = -1f;
                 else if (m_NarrationQuietSince < 0f)
@@ -705,6 +715,25 @@ namespace Constellation
                 Confirm();
         }
 
+        // 고르기 버튼(남기기/다시 만들기, 진짜 별자리의 마치기/이어 하기)이 놓일 자리
+        Vector3 ChoicePoint()
+        {
+            // 버튼을 보려고 내려다봐도 안내 자막이 버튼 위에 머물게 한다(버튼 고리 반지름과 자막 높이만큼 위).
+            guide.SetFloor(config.choiceButtonElevation + 12f);
+            return ZonePoint(config.choiceButtonElevation);
+        }
+
+        // 이야기를 다 보여 주고 나서 다음으로 넘어가도 되는 시각(초). 낭독을 들었으면 글자가 다 나온 뒤,
+        // 못 들었으면 천천히 읽을 시간만큼 기다린다.
+        static float StoryReadSeconds(string story, bool heard)
+        {
+            float revealed = ResultView.RevealSeconds(story) + 0.8f;
+            if (heard)
+                return revealed;
+            float reading = ResultView.StoryDelaySeconds + (story != null ? story.Length : 0) / k_ReadCharsPerSecond;
+            return Mathf.Max(revealed, reading);
+        }
+
         bool CanRedo
         {
             get { return m_RedoCount < config.maxRedoCount; }
@@ -714,8 +743,10 @@ namespace Constellation
         {
             m_ChoiceShown = true;
             m_ChoiceShownTime = Now;
-            // 손이 닿는 거리, 완성 별이 있던 높이에 둔다. 다시 만들 수 있으면 왼쪽에 '다시 만들기', 오른쪽에 '남기기'.
-            Vector3 center = ZonePoint(config.ActiveStarZone.elevationMin - config.finishButtonDrop);
+            // 손이 닿는 거리, 결과 글자보다 아래에 둔다. 다시 만들 수 있으면 왼쪽에 '다시 만들기', 오른쪽에 '남기기'.
+            // (예전에는 정면 눈높이에 떠서 이름과 이야기를 가렸다.) 이야기는 이미 읽었으므로 흐려서 버튼과 자막이 겹치지 않게 한다.
+            resultView.FadeStory();
+            Vector3 center = ChoicePoint();
             Vector3 side = m_AnchorRotation * Vector3.right * (config.choiceButtonSpacing * 0.5f);
             if (CanRedo)
             {
@@ -1359,6 +1390,7 @@ namespace Constellation
             resultView.Show(m_Real.DisplayName, m_Real.story, head.position, FacingRotation());
             audioManager.PlayResult();
             m_NarrationQuietSince = -1f;
+            m_NarrationHeard = false;
             if (voicePrompts != null && voicePrompts.IsReady(m_Real.story))
             {
                 voicePrompts.Play(m_Real.story);
@@ -1374,8 +1406,10 @@ namespace Constellation
 
         void UpdateRealStory()
         {
-            float revealed = ResultView.RevealSeconds(m_Real.story) + 0.8f;
             bool speaking = narration.IsBusy || (voicePrompts != null && voicePrompts.IsPlaying);
+            if (speaking)
+                m_NarrationHeard = true;
+            float revealed = StoryReadSeconds(m_Real.story, m_NarrationHeard);
             if (speaking || StateSeconds < ResultView.StoryDelaySeconds + 0.5f)
                 m_NarrationQuietSince = -1f;
             else if (m_NarrationQuietSince < 0f)
@@ -1396,7 +1430,7 @@ namespace Constellation
             guide.SetTitle(found);
             guide.SetHint(string.Format(config.msgRealFindCard, config.findAddress, name, KoreanText.ObjectParticle(name)));
 
-            Vector3 center = ZonePoint(config.ActiveStarZone.elevationMin - config.finishButtonDrop);
+            Vector3 center = ChoicePoint();
             Vector3 side = m_AnchorRotation * Vector3.right * (config.choiceButtonSpacing * 0.5f);
             redoButton.SetLabel(config.msgRealDone);
             confirmButton.SetLabel(config.msgRealContinue);

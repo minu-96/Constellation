@@ -43,6 +43,15 @@ namespace Constellation
         public void Record(string constellationId, string direction)
         {
             Clear();
+#if UNITY_EDITOR
+            // 스크린샷 촬영 중에는 실제 기록(몇 번째로 찾았는지)을 늘리지 않고 그럴듯한 번호만 보여 준다.
+            if (ScreenshotDirector.Active)
+            {
+                Number = 128;
+                IsSettled = true;
+                return;
+            }
+#endif
             AppSecrets secrets = AppSecrets.Load();
             if (!secrets.IsConfigured || string.IsNullOrEmpty(constellationId))
             {

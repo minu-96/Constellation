@@ -117,7 +117,7 @@ namespace Constellation
         // 덮어쓴 뒤에는 판 번호를 올려 두므로, 그다음에 인스펙터에서 고친 값은 그대로 유지된다.
         // 기본값을 또 바꾸면 CurrentDefaultsVersion을 올리고 아래에 단계를 하나 더한다.
 
-        public const int CurrentDefaultsVersion = 4;
+        public const int CurrentDefaultsVersion = 5;
 
         [Header("기본값 판 (손대지 않는다)")]
         [Tooltip("코드가 기본값을 바꾼 항목을 에셋에 반영했는지 기억하는 번호. 직접 고치지 않는다")]
@@ -165,8 +165,19 @@ namespace Constellation
                 msgIdle = "손을 눈앞으로 들어 보세요";
             }
 
+            if (defaultsVersion < 5)
+            {
+                // 5판: 현장 점검. 정면을 동쪽으로(겨울밤 은하수가 정면 지평선에서 떠오른다), 찾기 주소를 한 줄에 따로
+                realSkyForwardAzimuth = 90f;
+                msgFindCard = k_FindCardV5;
+                msgRealFindCard = k_RealFindCardV5;
+                msgModeOwn = k_ModeOwnV5;
+                msgModeReal = k_ModeRealV5;
+                msgRealQuestion = k_RealQuestionV5;
+            }
+
             defaultsVersion = CurrentDefaultsVersion;
-            Debug.Log("[Constellation] 설정 기본값을 " + from + "판에서 " + CurrentDefaultsVersion + "판으로 갱신했습니다(안내 위치, 실제 밤하늘, 진짜 별자리).");
+            Debug.Log("[Constellation] 설정 기본값을 " + from + "판에서 " + CurrentDefaultsVersion + "판으로 갱신했습니다.");
             return true;
         }
 
@@ -225,6 +236,8 @@ namespace Constellation
         public float choiceWaitForNarrationSeconds = 30f;
         [Tooltip("두 버튼 사이의 거리(m)")]
         public float choiceButtonSpacing = 0.18f;
+        [Tooltip("고르기 버튼의 높이(도, 정면 0·아래는 음수). 결과 이름·이야기와 안내 자막을 가리지 않게 그 아래에 둔다")]
+        public float choiceButtonElevation = -26f;
         [Tooltip("결과 이야기를 목소리로 읽어 준다(중계 서버의 /tts 사용). 실패하면 글자만 보인다")]
         public bool enableNarration = true;
         [Range(0f, 1f)]
@@ -483,8 +496,8 @@ namespace Constellation
         [Tooltip("관측 위치(위도, 경도). 기본은 서울")]
         public float realSkyLatitude = 37.57f;
         public float realSkyLongitude = 126.98f;
-        [Tooltip("체험 공간의 정면(+Z)에 올 방위(도, 북 0·동 90·남 180·서 270). 남쪽 하늘에 별자리가 가장 많다")]
-        public float realSkyForwardAzimuth = 180f;
+        [Tooltip("체험 공간의 정면(+Z)에 올 방위(도, 북 0·동 90·남 180·서 270). 동쪽(90)이면 겨울밤 은하수가 정면 지평선에서 떠오르고, 남쪽(180)이면 은하수가 좌우로만 지나 정면에서는 보이지 않는다")]
+        public float realSkyForwardAzimuth = 90f;
         [Tooltip("어두운 별을 끌어올리는 정도(0~0.7). 실제 하늘은 어두운 별이 많아 휑해 보일 수 있다")]
         [Range(0f, 0.7f)] public float realSkyFaintBoost = 0.25f;
 
@@ -580,7 +593,9 @@ namespace Constellation
         [Tooltip("서버에 올라가지 못했을 때")]
         public string msgAscendedOffline = "이번 별자리는 이 하늘에만 남았어요";
         [Tooltip("{0}: 주소, {1}: 이름, {2}: 을/를")]
-        public string msgFindCard = "휴대폰에서 <b>{0}</b> 에 들어가\n'{1}'{2} 찾아보세요";
+        public string msgFindCard = k_FindCardV5;
+        // 주소는 줄이 바뀌다 끊기면 옮겨 치기 어려우므로 혼자 한 줄에 둔다.
+        const string k_FindCardV5 = "휴대폰으로 아래 주소에 들어가\n<b>{0}</b>\n'{1}'{2} 찾아보세요";
         [Tooltip("마지막 화면 낭독. {0}: 이름, {1}: 이/가, {2}: 주소(읽는 법)")]
         public string msgFindNarration = "{0}{1} 모두의 하늘에 남았어요. 휴대폰에서 {2}에 들어가, 이름으로 찾아보세요.";
         public string msgControllers = "컨트롤러를 내려놓고 두 손을 눈앞으로 들어 보세요";
@@ -596,9 +611,13 @@ namespace Constellation
         public string msgVoiceLookUp = "위를 올려다보세요";
         [Header("진짜 별자리 문구")]
         public string msgModeQuestion = "어떤 별자리를 만나 볼까요?";
-        public string msgModeOwn = "나만의 별자리\n<size=70%>별을 이어 나만의 모양을 만들어요</size>";
-        public string msgModeReal = "진짜 별자리\n<size=70%>오늘 밤 하늘의 별자리를 따라 이어요</size>";
-        public string msgRealQuestion = "오늘 밤 하늘에서 어떤 별자리를 찾아볼까요?";
+        // 아이콘 아래 글자는 줄을 저절로 바꾸지 않으므로(낱말 중간에서 끊기지 않게) 설명은 직접 두 줄로 나눈다.
+        public string msgModeOwn = k_ModeOwnV5;
+        const string k_ModeOwnV5 = "나만의 별자리\n<size=70%>별을 이어\n나만의 모양을 만들어요</size>";
+        public string msgModeReal = k_ModeRealV5;
+        const string k_ModeRealV5 = "진짜 별자리\n<size=70%>오늘 밤 하늘의\n별자리를 따라 이어요</size>";
+        public string msgRealQuestion = k_RealQuestionV5;
+        const string k_RealQuestionV5 = "오늘 밤 어떤 별자리를 찾아볼까요?";
         public string msgRealTraceHint = "깜빡이는 별부터 차례로 집어 이어 보세요";
         public string msgRealWrong = "깜빡이는 별을 집어 보세요";
         [Tooltip("{0}: 이름, {1}: 은/는, {2}: 방향(남동쪽 등)")]
@@ -608,7 +627,9 @@ namespace Constellation
         [Tooltip("{0}: 이름, {1}: 을/를")]
         public string msgRealFoundNoNumber = "{0}{1} 찾았어요";
         [Tooltip("{0}: 주소, {1}: 이름, {2}: 을/를")]
-        public string msgRealFindCard = "휴대폰에서 <b>{0}</b> 의 '진짜 별자리'에서\n'{1}'{2} 찾아보세요. 나만의 별자리도 만들어 볼까요?";
+        public string msgRealFindCard = k_RealFindCardV5;
+        // '나만의 별자리도 만들어 볼까요?'는 버튼('나만의 별자리 만들기')과 낭독이 대신 말하므로 뺐다(줄이 넘치던 원인).
+        const string k_RealFindCardV5 = "휴대폰으로 <b>{0}</b> 에 들어가면\n'진짜 별자리'에서 '{1}'{2} 다시 볼 수 있어요";
         [Tooltip("{0}: 주소(읽는 법)")]
         public string msgRealFindNarration = "휴대폰에서 {0}에 들어가면, 진짜 별자리에서 다시 볼 수 있어요. 나만의 별자리도 만들어 볼까요?";
         public string msgRealContinue = "나만의 별자리 만들기";

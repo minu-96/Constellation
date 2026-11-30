@@ -16,6 +16,7 @@ namespace Constellation
         bool m_Visible;
         float m_ShowTime;
         float m_Alpha;
+        bool m_StoryFading;
 
         const float k_NameFadeSeconds = 1.2f;
         const float k_StoryDelay = 1.4f;
@@ -65,6 +66,7 @@ namespace Constellation
             m_Name.alpha = 0f;
             m_Story.alpha = 0f;
             m_Alpha = 1f;
+            m_StoryFading = false;
             m_ShowTime = Time.time;
             m_Visible = true;
             m_Root.gameObject.SetActive(true);
@@ -74,6 +76,12 @@ namespace Constellation
         public void Hide()
         {
             m_Visible = false;
+        }
+
+        /// <summary>이름은 남기고 이야기만 서서히 지운다. 고르기 버튼과 안내 자막이 이야기 위에 겹치지 않게 한다.</summary>
+        public void FadeStory()
+        {
+            m_StoryFading = true;
         }
 
         void Update()
@@ -96,7 +104,11 @@ namespace Constellation
 
             // 이야기는 한 글자씩 나타난다.
             float storyElapsed = elapsed - k_StoryDelay;
-            if (storyElapsed > 0f)
+            if (m_StoryFading)
+            {
+                m_Story.alpha = Mathf.MoveTowards(m_Story.alpha, 0f, Time.deltaTime * 1.5f);
+            }
+            else if (storyElapsed > 0f)
             {
                 m_Story.alpha = Mathf.Clamp01(storyElapsed / 0.5f);
                 m_Story.maxVisibleCharacters = Mathf.FloorToInt(storyElapsed * k_CharsPerSecond);

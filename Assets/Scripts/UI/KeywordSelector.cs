@@ -89,6 +89,9 @@ namespace Constellation
                 orb.label = TextFactory.Create("Label", orb.transform, labelSize, new Vector2(spacing * 0.95f, labelSize * 5f),
                     TextAlignmentOptions.Top, m_Config.textColor);
                 orb.label.richText = true; // 두 번째 줄(설명)을 작게 쓴다
+                // 긴 이름('페르세우스자리')이 마지막 한 글자만 다음 줄로 넘어가지 않게, 줄은 \n에서만 바꾸고 넘치면 글자를 줄인다.
+                orb.label.textWrappingMode = TextWrappingModes.NoWrap;
+                TextFactory.EnableAutoSize(orb.label, labelSize * 0.55f, labelSize);
                 orb.label.transform.localPosition = new Vector3(0f, -iconSize * 0.75f - labelSize * 2.5f, 0f);
                 orb.label.text = keywords[i].label;
                 orb.label.alpha = 0f;
