@@ -9,7 +9,8 @@ import { readIndex, shapeSvg } from "./sky.js";
 import { KEYWORDS } from "./rules.js";
 import { TAB_STYLE, tabs } from "./real.js";
 
-export const FIND_RECENT_ITEMS = 30;
+/** 검색어 없이 보여 주는 최근 별자리 수. 휴대폰 한 화면에서 훑어볼 만큼만. */
+export const FIND_RECENT_ITEMS = 15;
 export const FIND_RESULT_ITEMS = 50;
 const QUERY_MAX = 20;
 const CARD_ID_RE = /^[a-z0-9]{6,32}$/;

@@ -14,6 +14,8 @@ import { checkToken, deviceKey, json, readJsonBody } from "./http.js";
 export const REAL_KEY = "real:index";
 /** 별자리마다 남겨 두는 최근 기록 수(개인 카드는 이 안에서만 열린다). */
 export const REAL_RECENT_MAX = 200;
+/** 별자리 페이지에 보여 주는 '최근에 찾은 사람' 수. */
+export const REAL_PAGE_RECENT = 15;
 const DEFAULT_RATE_LIMIT_PER_MINUTE = 6;
 const DIRECTIONS = new Set(["북쪽", "북동쪽", "동쪽", "남동쪽", "남쪽", "남서쪽", "서쪽", "북서쪽"]);
 
@@ -179,7 +181,7 @@ export async function handleRealPage(env, id) {
   if (!c) return html(404, page("Constellation", `<p class="empty">그런 별자리는 없어요.</p><p><a class="more" href="/real">진짜 별자리 전체 보기</a></p>`));
   const index = env.CARDS ? await readRealIndex(env) : { total: 0, items: {} };
   const entry = index.items[c.id] ?? { count: 0, recent: [] };
-  const recent = (entry.recent ?? []).slice(-30).reverse();
+  const recent = (entry.recent ?? []).slice(-REAL_PAGE_RECENT).reverse();
   const rows = recent.map((r) => `<li><a href="/real/${c.id}/${r.n}">${r.n}번째 · ${escapeHtml(formatDate(r.at))}${r.dir ? ` · ${escapeHtml(r.dir)} 하늘` : ""}</a></li>`).join("");
   return html(200, page(
     `${c.name} · Constellation`,

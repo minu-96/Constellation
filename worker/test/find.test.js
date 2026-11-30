@@ -72,7 +72,7 @@ describe("GET / (내 별자리 찾기)", () => {
     expect(page).not.toContain("<b>x");
   });
 
-  it("검색어가 없으면 최근 30개까지만 보여 준다", async () => {
+  it("검색어가 없으면 최근 15개까지만 보여 준다", async () => {
     const t = setup();
     const CARDS = fakeKv();
     const items = Array.from({ length: 40 }, (_, i) => ({ n: i + 1, name: `별${i + 1}`, keyword: "wish", points: POINTS, id: "abcdefgh2345" }));
