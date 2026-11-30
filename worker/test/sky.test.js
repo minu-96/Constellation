@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { SKY_MAX_ITEMS, normalizePoints } from "../src/sky.js";
+import { SKY_APP_ITEMS, SKY_MAX_ITEMS, normalizePoints } from "../src/sky.js";
 import { GOOD_STORY, TEST_ENV, fakeJpegBase64, fakeKv, setup, storyRequest } from "./helpers.js";
 
 const POINTS = [[0.1, 0.2], [0.5, 0.9], [0.9, 0.3]];
@@ -80,15 +80,28 @@ describe("GET /sky", () => {
     expect(await res.json()).toEqual({ count: 1, items: [{ n: 1, name: GOOD_STORY.name, keyword: "wish", points: POINTS, xy: POINTS.flat() }] });
   });
 
-  it("최근 80개만 남기고 번호는 계속 올라간다", async () => {
+  it("앱에는 최근 80개만 주고 번호는 계속 올라간다", async () => {
     const t = setup();
     const env = { ...TEST_ENV, CARDS: fakeKv(), RATE_LIMIT_PER_MINUTE: "1000" };
-    for (let i = 0; i < SKY_MAX_ITEMS + 5; i++) await t.send(post(cardBody(), 0), env);
+    for (let i = 0; i < SKY_APP_ITEMS + 5; i++) await t.send(post(cardBody(), 0), env);
     const sky = await (await t.send(get("/sky"), env)).json();
-    expect(sky.count).toBe(SKY_MAX_ITEMS + 5);
-    expect(sky.items).toHaveLength(SKY_MAX_ITEMS);
+    expect(sky.count).toBe(SKY_APP_ITEMS + 5);
+    expect(sky.items).toHaveLength(SKY_APP_ITEMS);
     expect(sky.items[0].n).toBe(6);
-    expect(sky.items.at(-1).n).toBe(SKY_MAX_ITEMS + 5);
+    expect(sky.items.at(-1).n).toBe(SKY_APP_ITEMS + 5);
+  });
+
+  it("보관 목록은 최근 1000개까지만 남긴다", async () => {
+    const t = setup();
+    const CARDS = fakeKv();
+    const items = Array.from({ length: SKY_MAX_ITEMS }, (_, i) => ({ n: i + 1, name: `별${i + 1}`, keyword: "wish", points: POINTS, id: "abcdefgh2345" }));
+    CARDS.store.set("sky:index", JSON.stringify({ count: SKY_MAX_ITEMS, items }));
+    const env = { ...TEST_ENV, CARDS };
+    await t.send(post(cardBody(), 1), env);
+    const index = JSON.parse(CARDS.store.get("sky:index"));
+    expect(index.count).toBe(SKY_MAX_ITEMS + 1);
+    expect(index.items).toHaveLength(SKY_MAX_ITEMS);
+    expect(index.items[0].n).toBe(2);
   });
 
   it("저장소가 없으면 503, 손상된 값은 빈 목록으로 본다", async () => {

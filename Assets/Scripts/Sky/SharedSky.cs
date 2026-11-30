@@ -21,6 +21,8 @@ namespace Constellation
             public string name;
             public string keyword;
             public float[] xy;
+            // 서버 번호가 없는 것(이번 실행에서 만들었지만 올라가지 못한 것)의 하늘 자리
+            [NonSerialized] public int localSlot;
         }
 
         [Serializable]
@@ -47,6 +49,10 @@ namespace Constellation
         readonly List<SkyItem> m_Local = new List<SkyItem>();
         Coroutine m_Fetch;
         float m_Fade;
+        // 하늘 전체의 방위 회전(도). 방금 올라간 별자리가 그 체험자가 바라보던 쪽 하늘에 오게 돌린다.
+        float m_Yaw;
+
+        const int k_LocalSlotBase = 100000;
 
         /// <summary>서버가 알려 준 지금까지의 별자리 수. 모르면 0.</summary>
         public int TotalCount { get; private set; }
@@ -100,6 +106,7 @@ namespace Constellation
                 return;
             SkyItem item = new SkyItem();
             item.n = 0;
+            item.localSlot = PeekLocalSlot();
             item.name = constellationName;
             item.keyword = keywordId;
             item.xy = new float[points.Count * 2];
@@ -110,6 +117,102 @@ namespace Constellation
             }
             m_Local.Add(item);
             Rebuild();
+        }
+
+        /// <summary>다음에 AddLocal로 더할 별자리가 받을 하늘 자리.</summary>
+        public int PeekLocalSlot()
+        {
+            return k_LocalSlotBase + m_Local.Count;
+        }
+
+        /// <summary>
+        /// 하늘에 올리기가 끝난 별자리를 바로 그린다. 서버 번호가 있으면 서버 목록에 더하고(다음 새로 고침 때 같은 것으로 바뀐다),
+        /// 없으면 이번 실행 동안만 남긴다.
+        /// </summary>
+        public void AddArrived(int number, string constellationName, string keywordId, IList<Vector2> points)
+        {
+            if (m_Config == null || !m_Config.enableSharedSky || points == null || points.Count < 2)
+                return;
+            if (number <= 0)
+            {
+                AddLocal(constellationName, keywordId, points);
+                return;
+            }
+            for (int i = 0; i < m_Server.Count; i++)
+            {
+                if (m_Server[i].n == number)
+                    return;
+            }
+            SkyItem item = new SkyItem();
+            item.n = number;
+            item.name = constellationName;
+            item.keyword = keywordId;
+            item.xy = new float[points.Count * 2];
+            for (int i = 0; i < points.Count; i++)
+            {
+                item.xy[i * 2] = points[i].x;
+                item.xy[i * 2 + 1] = points[i].y;
+            }
+            m_Server.Add(item);
+            TotalCount = Mathf.Max(TotalCount, number);
+            Rebuild();
+        }
+
+        /// <summary>번호로 정해지는 하늘 자리. 서버 번호가 없으면 PeekLocalSlot()을 쓴다.</summary>
+        public static int SlotFor(int number, int localSlot)
+        {
+            return number > 0 ? number : localSlot;
+        }
+
+        /// <summary>하늘 전체를 돌려, 이 자리가 forward(수평) 방향 하늘에 오게 한다.</summary>
+        public void FaceSlot(int slot, Vector3 forward)
+        {
+            forward.y = 0f;
+            if (forward.sqrMagnitude < 0.0001f)
+                return;
+            Vector3 direction = SlotDirection(slot);
+            direction.y = 0f;
+            if (direction.sqrMagnitude < 0.0001f)
+                return;
+            float wanted = Mathf.Atan2(forward.x, forward.z) * Mathf.Rad2Deg;
+            float current = Mathf.Atan2(direction.x, direction.z) * Mathf.Rad2Deg;
+            m_Yaw = wanted - current;
+            transform.rotation = Quaternion.Euler(0f, m_Yaw, 0f);
+        }
+
+        /// <summary>이 자리에 그려질 별자리 점들의 월드 위치(점 순서 그대로).</summary>
+        public void GetWorldPoints(int slot, IList<Vector2> points, Vector3 headPosition, List<Vector3> result)
+        {
+            result.Clear();
+            if (points == null || m_Config == null)
+                return;
+            Vector3 direction = SlotDirection(slot);
+            Vector3 right = Vector3.Cross(Vector3.up, direction).normalized;
+            Vector3 up = Vector3.Cross(direction, right);
+            float span = Span();
+            Quaternion rotation = Quaternion.Euler(0f, m_Yaw, 0f);
+            for (int i = 0; i < points.Count; i++)
+                result.Add(headPosition + rotation * LocalPoint(direction, right, up, span, points[i].x, points[i].y));
+        }
+
+        /// <summary>모두의 하늘에서 선 굵기(라디안). 하늘에 올리기가 도착할 때 이 굵기에 맞춘다.</summary>
+        public static float LineAngle { get { return k_LineHalfWidth * 2f; } }
+        /// <summary>모두의 하늘에서 별 크기(라디안).</summary>
+        public static float StarAngle { get { return k_DotHalfSize * 2.6f; } }
+
+        const float k_LineHalfWidth = 0.0011f;
+        const float k_DotHalfSize = 0.0055f;
+
+        float Span()
+        {
+            return Mathf.Tan(Mathf.Clamp(m_Config.sharedSkySize, 2f, 30f) * Mathf.Deg2Rad);
+        }
+
+        static Vector3 LocalPoint(Vector3 direction, Vector3 right, Vector3 up, float span, float x, float y)
+        {
+            float px = (Mathf.Clamp01(x) - 0.5f) * span;
+            float py = (Mathf.Clamp01(y) - 0.5f) * span;
+            return (direction + right * px + up * py).normalized * k_Radius;
         }
 
         /// <summary>
@@ -230,9 +333,9 @@ namespace Constellation
             List<Color> dotColors = new List<Color>();
             List<int> dotTriangles = new List<int>();
 
-            float span = Mathf.Tan(Mathf.Clamp(m_Config.sharedSkySize, 2f, 30f) * Mathf.Deg2Rad);
-            float lineHalfWidth = k_Radius * 0.0011f;
-            float dotHalfSize = k_Radius * 0.0055f;
+            float span = Span();
+            float lineHalfWidth = k_Radius * k_LineHalfWidth;
+            float dotHalfSize = k_Radius * k_DotHalfSize;
             bool labels = m_Config.qualityTier != QualityTier.Low;
             int labelFrom = items.Count - Mathf.Max(0, m_Config.sharedSkyLabelCount);
             int labelIndex = 0;
@@ -240,8 +343,8 @@ namespace Constellation
             for (int i = 0; i < items.Count; i++)
             {
                 SkyItem item = items[i];
-                // 서버 번호가 없는 것(이번 실행에서 만든 것)은 목록의 순서로 자리를 정한다.
-                int slot = item.n > 0 ? item.n : 100000 + i;
+                // 서버 번호가 없는 것(이번 실행에서 만든 것)은 더할 때 받은 자리에 둔다.
+                int slot = SlotFor(item.n, item.localSlot > 0 ? item.localSlot : k_LocalSlotBase + i);
                 Vector3 direction = SlotDirection(slot);
                 Vector3 right = Vector3.Cross(Vector3.up, direction).normalized;
                 Vector3 up = Vector3.Cross(direction, right);
@@ -256,9 +359,7 @@ namespace Constellation
                 Vector3 previous = Vector3.zero;
                 for (int p = 0; p < pointCount; p++)
                 {
-                    float x = (Mathf.Clamp01(item.xy[p * 2]) - 0.5f) * span;
-                    float y = (Mathf.Clamp01(item.xy[p * 2 + 1]) - 0.5f) * span;
-                    Vector3 position = (direction + right * x + up * y).normalized * k_Radius;
+                    Vector3 position = LocalPoint(direction, right, up, span, item.xy[p * 2], item.xy[p * 2 + 1]);
 
                     AddQuad(dotVertices, dotUv, dotColors, dotTriangles, position, right * dotHalfSize, up * dotHalfSize, color);
                     if (p > 0)
@@ -356,8 +457,9 @@ namespace Constellation
         {
             if (m_Config == null || m_Head == null)
                 return;
-            // 먼 하늘이므로 머리 위치를 따라간다(회전은 따라가지 않는다).
+            // 먼 하늘이므로 머리 위치를 따라간다(회전은 따라가지 않는다. 방위는 FaceSlot이 정한다).
             transform.position = m_Head.position;
+            transform.rotation = Quaternion.Euler(0f, m_Yaw, 0f);
 
             // 서서히 나타난다. 잡는 별보다 훨씬 어둡게 두어 방해하지 않는다.
             m_Fade = Mathf.MoveTowards(m_Fade, 1f, Time.deltaTime / 4f);

@@ -94,6 +94,8 @@ namespace Constellation
 
             SharedSky sharedSky = Create<SharedSky>("Shared Sky");
             sharedSky.Init(config, headCamera.transform);
+            SkyAscend skyAscend = Create<SkyAscend>("Sky Ascend");
+            skyAscend.Init(config);
 
             SessionController session = Create<SessionController>("Session Controller");
             session.config = config;
@@ -117,6 +119,7 @@ namespace Constellation
             session.resultView = resultView;
             session.cardService = cardService;
             session.sharedSky = sharedSky;
+            session.skyAscend = skyAscend;
             session.keywordSky = keywordSky;
             session.audioManager = audioManager;
             session.Begin();

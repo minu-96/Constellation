@@ -2,6 +2,7 @@
 //  - 카드를 올릴 때 별자리 모양(points)이 함께 오면 목록에 더한다(card.js가 부른다).
 //  - GET /sky  : 앱이 먼 하늘에 그릴 목록(JSON). 누구나 읽을 수 있다.
 //  - GET /wall : 전시장 모니터에 띄우는 페이지. 15초마다 새로 고친다.
+//  - 장기 전시라 목록은 최근 1000개까지 보관하고(내 별자리 찾기, find.js), 앱에는 최근 80개만 준다.
 // 저장은 카드와 같은 KV(CARDS)의 키 하나(sky:index)에 한다. KV에는 원자적 증가가 없어서
 // 여러 기기가 동시에 올리면 번호가 겹칠 수 있지만, 전시는 기기 한 대라 문제가 되지 않는다.
 
@@ -11,8 +12,10 @@ import { json } from "./http.js";
 import { KEYWORDS } from "./rules.js";
 
 export const SKY_KEY = "sky:index";
-/** 목록에 남겨 두는 최근 별자리 수. 번호(count)는 계속 올라간다. */
-export const SKY_MAX_ITEMS = 80;
+/** 목록에 남겨 두는 최근 별자리 수. 번호(count)는 계속 올라간다. 항목 하나가 0.5KB 안팎이라 KV 값 하나에 충분히 들어간다. */
+export const SKY_MAX_ITEMS = 1000;
+/** 앱(/sky)에 내려 주는 최근 별자리 수. 앱은 이 중 설정(sharedSkyMaxCount)만큼 그린다. */
+export const SKY_APP_ITEMS = 80;
 export const POINTS_MIN = 2;
 export const POINTS_MAX = 24;
 const WALL_ITEMS = 24;
@@ -72,7 +75,7 @@ export async function handleSkyList(env) {
   const index = await readIndex(env);
   // xy는 점들을 한 줄로 편 것([x0, y0, x1, y1, …])이다. Unity의 JSON 읽기가 겹친 배열을 못 읽어서 함께 준다.
   // 카드 id는 내보내지 않는다(앱이 쓰지 않는다).
-  const items = index.items.map(({ id, ...item }) => ({ ...item, xy: Array.isArray(item.points) ? item.points.flat() : [] }));
+  const items = index.items.slice(-SKY_APP_ITEMS).map(({ id, ...item }) => ({ ...item, xy: Array.isArray(item.points) ? item.points.flat() : [] }));
   return json(200, { count: index.count, items });
 }
 

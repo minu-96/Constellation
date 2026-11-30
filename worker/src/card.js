@@ -8,7 +8,8 @@ import { KEYWORDS } from "./rules.js";
 import { normalizePoints, recordConstellation } from "./sky.js";
 import { validateJpegBase64, validateStory } from "./validate.js";
 
-const DEFAULT_CARD_TTL_DAYS = 30;
+// 장기 전시라 1년 동안 보관한다(wrangler.toml의 CARD_TTL_DAYS로 바꿀 수 있다).
+const DEFAULT_CARD_TTL_DAYS = 365;
 const DEFAULT_RATE_LIMIT_PER_MINUTE = 6;
 const ID_LENGTH = 12;
 // 헷갈리는 글자(0, o, 1, l)를 뺀 소문자와 숫자
@@ -180,6 +181,7 @@ const PAGE_STYLE = `
   }
   .save.ready { display: inline-block; }
   .tip { margin: 10px 0 0; min-height: 18px; font-size: 13px; color: #a8a2d6; }
+  .more { display: inline-block; margin: 6px 0 0; font-size: 14px; color: #ffe094; }
 `;
 
 function page(title, content, after = "") {
@@ -229,6 +231,7 @@ ${image ? `<div class="frame"><img id="image" src="data:image/jpeg;base64,${imag
 ${date ? `<p class="date" id="date">${date}</p>` : ""}`,
     `<button class="save" id="save" type="button">카드 이미지로 저장</button>
 <p class="tip" id="tip"></p>
+<a class="more" href="../">다른 별자리 찾기</a>
 <script nonce="${nonce}">${SAVE_SCRIPT}</script>`,
   );
 }

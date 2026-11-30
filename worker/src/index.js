@@ -6,6 +6,7 @@ import { handleCardUpload, handleCardView } from "./card.js";
 import { createAnthropicClient, requestStoryText, parseModelJson, toPositiveInt } from "./claude.js";
 import { checkToken, deviceKey, json, readJsonBody } from "./http.js";
 import { handleSkyList, handleWall, readIndex } from "./sky.js";
+import { handleFind } from "./find.js";
 import { handleTts } from "./tts.js";
 import { handleAdmin } from "./admin.js";
 import { createRateLimiter } from "./rateLimit.js";
@@ -78,7 +79,12 @@ export function createHandler(deps = {}) {
 
   return {
     async fetch(request, env) {
-      const { pathname } = new URL(request.url);
+      const url = new URL(request.url);
+      const { pathname } = url;
+      // GET / 는 휴대폰으로 들어오는 '내 별자리 찾기' 페이지. 앱의 이야기 요청은 POST라 겹치지 않는다.
+      if (pathname === "/" && (request.method === "GET" || request.method === "HEAD")) {
+        return handleFind(env, url);
+      }
       if (pathname === "/" || pathname === "/story") {
         if (request.method !== "POST") return json(405, { error: "method_not_allowed" });
         return handleStory(request, env);
@@ -100,7 +106,7 @@ export function createHandler(deps = {}) {
       }
       if (pathname === "/sky" || pathname === "/wall") {
         if (request.method !== "GET" && request.method !== "HEAD") return json(405, { error: "method_not_allowed" });
-        return pathname === "/sky" ? handleSkyList(env) : handleWall(env, new URL(request.url).origin);
+        return pathname === "/sky" ? handleSkyList(env) : handleWall(env, url.origin);
       }
       return json(404, { error: "not_found" });
     },

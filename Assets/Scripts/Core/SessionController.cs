@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using UnityEngine;
+using UnityEngine.XR;
 
 namespace Constellation
 {
@@ -33,6 +34,7 @@ namespace Constellation
         [NonSerialized] public ResultView resultView;
         [NonSerialized] public CardService cardService;
         [NonSerialized] public SharedSky sharedSky;
+        [NonSerialized] public SkyAscend skyAscend;
         [NonSerialized] public KeywordSky keywordSky;
         [NonSerialized] public AudioManager audioManager;
 
@@ -66,6 +68,19 @@ namespace Constellation
         int m_RedoCount;
         bool m_CardQrShown;
         float m_CardReadyTime;
+        // 하늘에 올리기: 날려 보냈는지, 마지막 화면을 띄웠는지, 모두의 하늘에 더했는지
+        bool m_AscendLaunched;
+        int m_AscendNumber;
+        bool m_FinalShown;
+        float m_FinalShownTime;
+        bool m_AddedToSky;
+
+        // ---- 무인 운영: 헤드셋을 벗었는지, 컨트롤러를 들고 있는지
+        float m_HeadsetOffSince = -1f;
+        float m_PausedAt = -1f;
+        float m_NextControllerCheck;
+        bool m_ControllersHeld;
+        readonly List<InputDevice> m_DeviceBuffer = new List<InputDevice>();
 
         // ---- 타이머
         float m_StateEnterTime;
@@ -97,6 +112,8 @@ namespace Constellation
             confirmButton.Pressed += OnConfirmPressed;
             redoButton.Pressed += OnRedoPressed;
             gestures.ClearRequested += OnClearRequested;
+            if (skyAscend != null)
+                skyAscend.Arrived += OnAscendArrived;
 
             m_Started = true;
             State = SessionState.Idle;
@@ -131,6 +148,8 @@ namespace Constellation
                 gestures.UndoRequested -= OnUndoRequested;
                 gestures.ClearRequested -= OnClearRequested;
             }
+            if (skyAscend != null)
+                skyAscend.Arrived -= OnAscendArrived;
             ReleaseCapture();
         }
 
@@ -240,6 +259,11 @@ namespace Constellation
                 case SessionState.Card:
                     m_CardQrShown = false;
                     m_CardReadyTime = -1f;
+                    if (UseAscend)
+                    {
+                        BeginAscend();
+                        break;
+                    }
                     if (!cardService.HasFailed)
                     {
                         resultView.Hide();
@@ -278,9 +302,13 @@ namespace Constellation
                     break;
 
                 case SessionState.Card:
-                    // 서버에 올라가지 못한 별자리도 이번 실행 동안에는 하늘에 남긴다(올라간 것은 다음 목록에 들어 있다).
-                    if (cardService.CardNumber <= 0 && m_Keyword != null)
-                        sharedSky.AddLocal(m_ResultName, m_Keyword.id, m_Shape);
+                    // 아직 하늘에 더하지 못했으면(중간에 떠났거나 올리기를 쓰지 않을 때) 지금 더한다.
+                    // 서버에 올라간 것은 번호 자리에, 못 올라간 것은 이번 실행 동안만 남는다.
+                    if (!m_AddedToSky && m_Keyword != null)
+                        sharedSky.AddArrived(cardService.IsReady ? cardService.CardNumber : 0, m_ResultName, m_Keyword.id, m_Shape);
+                    m_AddedToSky = true;
+                    if (skyAscend != null)
+                        skyAscend.Stop();
                     // 체험이 끝났다. 같은 사람이 손을 든 채로 곧바로 다시 시작되지 않게 잠시 쉰다.
                     m_IdleReadyTime = Now + config.endCooldownSeconds;
                     m_SawNoHandsSinceEnd = false;
@@ -296,6 +324,8 @@ namespace Constellation
                 return;
 
             m_NoHandSeconds = hands.AnyHandTracked ? 0f : m_NoHandSeconds + Time.unscaledDeltaTime;
+            UpdatePresence();
+            UpdateControllers();
 
             switch (State)
             {
@@ -317,7 +347,7 @@ namespace Constellation
 
             if (Now < m_IdleReadyTime)
                 return;
-            guide.SetHint(config.msgIdle);
+            guide.SetHint(m_ControllersHeld && !hands.AnyHandTracked ? config.msgControllers : config.msgIdle);
 
             // 직전 체험자가 손을 내린 적이 있거나, 충분히 시간이 지났을 때만 새 체험을 받는다.
             bool ready = m_SawNoHandsSinceEnd || Now > m_IdleReadyTime + config.endCooldownSeconds * 2f;
@@ -338,7 +368,7 @@ namespace Constellation
 
             m_HandHoldSeconds = 0f;
             if (m_NoHandSeconds >= config.handLostGuideDelay)
-                guide.SetAlert(config.msgHandLost);
+                guide.SetAlert(m_ControllersHeld ? config.msgControllers : config.msgHandLost);
             if (m_NoHandSeconds >= config.handCheckTimeoutSeconds)
                 Go(SessionState.Idle);
         }
@@ -635,6 +665,12 @@ namespace Constellation
 
         void UpdateCard()
         {
+            if (UseAscend)
+            {
+                UpdateAscend();
+                return;
+            }
+
             // 카드 생성이나 업로드에 실패하면 카드 없이 끝낸다.
             if (cardService.HasFailed)
             {
@@ -653,10 +689,175 @@ namespace Constellation
         }
 
         // 손 인식 실패와 무입력 안내. 상황이 풀리면 사라진다(F-15).
+        // ================================================================ 하늘에 올리기
+
+        bool UseAscend
+        {
+            get { return config.enableSkyAscend && skyAscend != null && !config.showQrInHeadset; }
+        }
+
+        // '남기기' 직후: 결과 글자를 치우고, 이은 별자리를 그 자리에서 띄워 번호를 기다린다.
+        void BeginAscend()
+        {
+            m_AscendLaunched = false;
+            m_AscendNumber = 0;
+            m_FinalShown = false;
+            m_AddedToSky = false;
+            resultView.Hide();
+            guide.SetHint(config.msgAscending);
+
+            List<Vector3> points = new List<Vector3>();
+            int count = Mathf.Min(drawer.SelectedIndices.Count, m_Shape != null ? m_Shape.Count : 0);
+            for (int i = 0; i < count; i++)
+                points.Add(starField.GetWorldPosition(drawer.SelectedIndices[i]));
+            Color color = m_Keyword != null ? m_Keyword.color : config.lineColor;
+            if (points.Count >= 2)
+                skyAscend.Begin(points, head.position, color);
+
+            // 날아가는 별자리가 대신 보이므로 원래의 별과 선은 치운다.
+            completionEffect.Stop();
+            drawer.Clear();
+            starField.Clear();
+        }
+
+        void UpdateAscend()
+        {
+            if (!m_AscendLaunched)
+            {
+                // 업로드가 끝나 번호를 알면(또는 너무 오래 걸리면) 날려 보낸다.
+                if (cardService.IsSettled || StateSeconds >= config.ascendWaitMaxSeconds)
+                    LaunchAscend();
+                return;
+            }
+
+            if (!m_FinalShown && (!skyAscend.IsActive || skyAscend.HasArrived))
+                ShowFinal();
+
+            if (m_FinalShown && Now - m_FinalShownTime >= config.cardSeconds)
+                Go(SessionState.Idle);
+        }
+
+        void LaunchAscend()
+        {
+            m_AscendLaunched = true;
+            m_AscendNumber = cardService.IsReady ? cardService.CardNumber : 0;
+            if (!skyAscend.IsActive || m_Shape == null)
+                return;
+
+            // 이 별자리의 하늘 자리가 체험자가 바라보던 쪽 하늘에 오도록 하늘을 돌린 뒤, 그 자리로 날린다.
+            int slot = SharedSky.SlotFor(m_AscendNumber, sharedSky.PeekLocalSlot());
+            sharedSky.FaceSlot(slot, m_AnchorRotation * Vector3.forward);
+            List<Vector3> targets = new List<Vector3>();
+            sharedSky.GetWorldPoints(slot, m_Shape, head.position, targets);
+            skyAscend.FlyTo(targets, SharedSky.LineAngle, SharedSky.StarAngle);
+            audioManager.PlayComplete();
+        }
+
+        void OnAscendArrived()
+        {
+            if (State != SessionState.Card || m_AddedToSky || m_Keyword == null)
+                return;
+            sharedSky.AddArrived(m_AscendNumber, m_ResultName, m_Keyword.id, m_Shape);
+            m_AddedToSky = true;
+            audioManager.PlayEngraveNote(7);
+        }
+
+        // 마지막 화면: 그림·번호·이름과 '내 별자리 찾기' 주소. 주소와 이름을 한 번 읽어 준다.
+        void ShowFinal()
+        {
+            m_FinalShown = true;
+            m_FinalShownTime = Now;
+            if (!m_AddedToSky && m_Keyword != null)
+            {
+                sharedSky.AddArrived(m_AscendNumber, m_ResultName, m_Keyword.id, m_Shape);
+                m_AddedToSky = true;
+            }
+
+            string name = m_ResultName ?? string.Empty;
+            bool uploaded = cardService.IsReady;
+            guide.SetHint(uploaded ? string.Format(config.msgAscended, name, KoreanText.SubjectParticle(name)) : string.Empty);
+            cardService.Show(m_AnchorPosition, m_AnchorRotation, m_CaptureTexture, m_ResultName, m_ResultStory);
+            if (uploaded && config.narrateFindAddress)
+                narration.Play(string.Format(config.msgFindNarration, name, KoreanText.SubjectParticle(name), config.findAddressSpoken), 0.8f);
+        }
+
+        // ================================================================ 무인 운영
+
+        // 헤드셋을 벗고 떠나면 다음 사람이 처음부터 시작하게 한다.
+        // 착용 감지(userPresence)를 읽을 수 없는 환경(에디터 등)에서는 쓰고 있는 것으로 본다.
+        void UpdatePresence()
+        {
+            bool present = true;
+            InputDevice headDevice = InputDevices.GetDeviceAtXRNode(XRNode.Head);
+            bool value;
+            if (headDevice.isValid && headDevice.TryGetFeatureValue(CommonUsages.userPresence, out value))
+                present = value;
+
+            if (present || State == SessionState.Idle)
+            {
+                m_HeadsetOffSince = -1f;
+                return;
+            }
+            if (m_HeadsetOffSince < 0f)
+                m_HeadsetOffSince = Now;
+            else if (Now - m_HeadsetOffSince >= config.headsetOffResetSeconds)
+                AbandonSession("헤드셋을 벗음");
+        }
+
+        // 헤드셋을 벗으면 Quest가 앱을 잠시 멈춘다. 오래 멈췄다 돌아오면 이전 체험은 버린다.
+        void OnApplicationPause(bool paused)
+        {
+            if (paused)
+            {
+                m_PausedAt = Time.realtimeSinceStartup;
+                return;
+            }
+            if (m_PausedAt >= 0f && m_Started && State != SessionState.Idle
+                && Time.realtimeSinceStartup - m_PausedAt >= config.headsetOffResetSeconds)
+                AbandonSession("앱이 멈췄다 돌아옴");
+            m_PausedAt = -1f;
+        }
+
+        void AbandonSession(string reason)
+        {
+            m_HeadsetOffSince = -1f;
+            if (config.logStateChanges)
+                Debug.Log("[Constellation] 체험을 처음으로 되돌립니다: " + reason);
+            Go(SessionState.Idle);
+            // 떠난 사람의 체험이므로 인사 대신 바로 다음 사람을 받는다.
+            m_IdleReadyTime = 0f;
+            m_SawNoHandsSinceEnd = true;
+        }
+
+        // 다른 게임을 하던 컨트롤러를 든 채로 들어오면 손 추적이 켜지지 않는다. 그때는 내려놓으라고 알린다.
+        void UpdateControllers()
+        {
+            if (!config.warnControllers || Now < m_NextControllerCheck)
+                return;
+            m_NextControllerCheck = Now + 0.5f;
+            m_ControllersHeld = false;
+            if (hands.AnyHandTracked)
+                return;
+            m_DeviceBuffer.Clear();
+            InputDevices.GetDevicesWithCharacteristics(InputDeviceCharacteristics.Controller | InputDeviceCharacteristics.TrackedDevice, m_DeviceBuffer);
+            for (int i = 0; i < m_DeviceBuffer.Count; i++)
+            {
+                InputDevice device = m_DeviceBuffer[i];
+                if ((device.characteristics & InputDeviceCharacteristics.HandTracking) != 0)
+                    continue;
+                bool tracked;
+                if (device.isValid && device.TryGetFeatureValue(CommonUsages.isTracked, out tracked) && tracked)
+                {
+                    m_ControllersHeld = true;
+                    return;
+                }
+            }
+        }
+
         void UpdateStickyAlert(float idleTimeout)
         {
             if (m_NoHandSeconds >= config.handLostGuideDelay)
-                guide.SetAlert(config.msgHandLost);
+                guide.SetAlert(m_ControllersHeld ? config.msgControllers : config.msgHandLost);
             else if (Now - m_LastActivityTime >= idleTimeout - config.idleWarningLeadSeconds)
                 guide.SetAlert(config.msgIdleWarning);
             else
@@ -898,6 +1099,12 @@ namespace Constellation
             ReleaseCapture();
             m_CardQrShown = false;
             m_CardReadyTime = -1f;
+            m_AscendLaunched = false;
+            m_AscendNumber = 0;
+            m_FinalShown = false;
+            m_AddedToSky = false;
+            if (skyAscend != null)
+                skyAscend.Stop();
             resultView.Hide();
             cardService.Clear();
             guide.ClearAll();

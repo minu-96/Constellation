@@ -17,7 +17,7 @@ describe("카드 올리기", () => {
     expect(id).toMatch(/^[a-z2-9]{12}$/);
     expect(url).toBe(`https://relay.test/card/${id}`);
     expect(CARDS.puts[0].key).toBe(`card:${id}`);
-    expect(CARDS.puts[0].options.expirationTtl).toBe(30 * 24 * 60 * 60);
+    expect(CARDS.puts[0].options.expirationTtl).toBe(365 * 24 * 60 * 60);
     expect(t.create).not.toHaveBeenCalled(); // 카드는 Claude를 부르지 않는다
   });
 
