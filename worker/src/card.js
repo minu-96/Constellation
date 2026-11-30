@@ -121,7 +121,7 @@ export function html(status, body, cacheControl, scriptNonce) {
   });
 }
 
-function newNonce() {
+export function newNonce() {
   const bytes = crypto.getRandomValues(new Uint8Array(16));
   let text = "";
   for (const b of bytes) text += b.toString(16).padStart(2, "0");
@@ -184,7 +184,7 @@ const PAGE_STYLE = `
   .more { display: inline-block; margin: 6px 0 0; font-size: 14px; color: #ffe094; }
 `;
 
-function page(title, content, after = "") {
+export function page(title, content, after = "") {
   return `<!doctype html>
 <html lang="ko">
 <head>
@@ -206,7 +206,7 @@ ${after}
 }
 
 // "2026-12-03T05:12:00.000Z" → "2026.12.03" (한국 시간 기준)
-function formatDate(iso) {
+export function formatDate(iso) {
   const time = Date.parse(iso);
   if (!Number.isFinite(time)) return "";
   const local = new Date(time + 9 * 60 * 60 * 1000);
@@ -238,7 +238,7 @@ ${date ? `<p class="date" id="date">${date}</p>` : ""}`,
 
 // 카드를 한 장의 그림(1080×1350)으로 그려 저장하거나 공유한다.
 // 내용은 페이지에 이미 나온 글자와 그림에서 읽는다(서버 값을 스크립트에 끼워 넣지 않는다).
-const SAVE_SCRIPT = `
+export const SAVE_SCRIPT = `
 (function () {
   var button = document.getElementById("save");
   var tip = document.getElementById("tip");

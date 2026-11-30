@@ -7,6 +7,7 @@
 import { escapeHtml, html } from "./card.js";
 import { readIndex, shapeSvg } from "./sky.js";
 import { KEYWORDS } from "./rules.js";
+import { TAB_STYLE, tabs } from "./real.js";
 
 export const FIND_RECENT_ITEMS = 30;
 export const FIND_RESULT_ITEMS = 50;
@@ -47,11 +48,12 @@ export async function handleFind(env, url) {
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="robots" content="noindex">
 <title>내 별자리 찾기 · Constellation</title>
-<style>${FIND_STYLE}</style>
+<style>${FIND_STYLE}${TAB_STYLE}</style>
 </head>
 <body>
 <main>
 <p class="brand">Constellation</p>
+${tabs("own")}
 <h1>내 별자리 찾기</h1>
 <p class="lead">헤드셋에서 만든 별자리의 이름을 입력해 보세요</p>
 <form method="get" action="./" role="search">

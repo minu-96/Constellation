@@ -4,7 +4,8 @@
 // 배포: 저장소 최상위에서 `npx wrangler pages deploy pages --project-name constellation-vr --branch main`
 
 const RELAY_ORIGIN = "https://constellation-relay.minu83-k.workers.dev";
-const ALLOWED = /^\/(card\/[a-z0-9]{6,32})?$/;
+// 찾기(/), 카드(/card/<id>), 진짜 별자리 도감(/real), 별자리(/real/<id>), 개인 카드(/real/<id>/<n>)
+const ALLOWED = /^\/(card\/[a-z0-9]{6,32}|real(\/[A-Z][A-Za-z]{1,3}(\/\d{1,7})?)?)?$/;
 
 export default {
   async fetch(request) {
@@ -12,7 +13,7 @@ export default {
     if (request.method !== "GET" && request.method !== "HEAD") {
       return new Response("method not allowed", { status: 405 });
     }
-    // 찾기 페이지와 카드 페이지만 넘긴다. 나머지(관리 페이지, API)는 이 주소로 열리지 않게 한다.
+    // 찾기·카드·진짜 별자리 페이지만 넘긴다. 나머지(관리 페이지, API)는 이 주소로 열리지 않게 한다.
     if (!ALLOWED.test(url.pathname)) {
       return Response.redirect(`${url.origin}/`, 302);
     }

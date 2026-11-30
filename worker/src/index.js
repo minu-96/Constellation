@@ -7,6 +7,7 @@ import { createAnthropicClient, requestStoryText, parseModelJson, toPositiveInt 
 import { checkToken, deviceKey, json, readJsonBody } from "./http.js";
 import { handleSkyList, handleWall, readIndex } from "./sky.js";
 import { handleFind } from "./find.js";
+import { handleRealCard, handleRealFound, handleRealList, handleRealPage, handleRealRecord } from "./real.js";
 import { handleTts } from "./tts.js";
 import { handleAdmin } from "./admin.js";
 import { createRateLimiter } from "./rateLimit.js";
@@ -103,6 +104,18 @@ export function createHandler(deps = {}) {
       if (pathname.startsWith("/card/")) {
         if (request.method !== "GET" && request.method !== "HEAD") return json(405, { error: "method_not_allowed" });
         return handleCardView(pathname.slice("/card/".length), env);
+      }
+      // 진짜 별자리: 기록 남기기(POST), 찾은 목록(앱), 도감·별자리·개인 카드 페이지
+      if (pathname === "/real" && request.method === "POST") {
+        return handleRealRecord(request, env, { rateLimiter, now });
+      }
+      const realMatch = pathname.match(/^\/real(?:\/([A-Za-z]{2,5})(?:\/(\d{1,7}))?)?$/);
+      if (realMatch) {
+        if (request.method !== "GET" && request.method !== "HEAD") return json(405, { error: "method_not_allowed" });
+        if (realMatch[1] === "found" && !realMatch[2]) return handleRealFound(env);
+        if (!realMatch[1]) return handleRealList(env, url);
+        if (!realMatch[2]) return handleRealPage(env, realMatch[1]);
+        return handleRealCard(env, realMatch[1], realMatch[2]);
       }
       if (pathname === "/sky" || pathname === "/wall") {
         if (request.method !== "GET" && request.method !== "HEAD") return json(405, { error: "method_not_allowed" });
