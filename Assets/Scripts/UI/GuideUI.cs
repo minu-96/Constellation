@@ -82,6 +82,11 @@ namespace Constellation
             m_CollapsedIcon = GlowSprite.Create("Guide Collapsed", m_Panel, size * 0.9f, config.textAccentColor, 1.2f);
             m_CollapsedIcon.SetVisible(false);
 
+            // 주소를 굵게(<b>) 보여 주는 문구가 있다.
+            m_Title.richText = true;
+            m_Hint.richText = true;
+            m_Alert.richText = true;
+
             m_Title.alpha = 0f;
             m_Hint.alpha = 0f;
             m_Alert.alpha = 0f;

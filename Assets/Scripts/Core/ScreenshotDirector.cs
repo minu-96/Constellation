@@ -61,6 +61,21 @@ namespace Constellation
             // 2. 손을 들어 키워드 선택으로
             m_Script.handVisible = true;
             m_Script.point = InFront(0.4f, -0.1f);
+            // 모드 고르기가 있으면 '나만의 별자리'(첫 번째)를 고른다.
+            float waited = 0f;
+            while (m_Session.State != SessionState.KeywordSelect && m_Session.State != SessionState.ModeSelect && waited < 5f)
+            {
+                waited += Time.deltaTime;
+                yield return null;
+            }
+            if (m_Session.State == SessionState.ModeSelect && m_Session.choiceSelector != null)
+            {
+                yield return new WaitForSeconds(1.2f);
+                m_Script.point = m_Session.choiceSelector.GetOrbPosition(0) + Vector3.up * 0.06f;
+                yield return new WaitForSeconds(0.6f);
+                yield return Shot("02a_mode");
+                yield return PinchAt(m_Session.choiceSelector.GetOrbPosition(0));
+            }
             yield return WaitForState(SessionState.KeywordSelect, 5f);
             yield return new WaitForSeconds(1.2f);
             m_Script.point = m_Keywords.GetOrbPosition(0) + Vector3.up * 0.06f;

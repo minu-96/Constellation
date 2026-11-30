@@ -488,6 +488,32 @@ namespace Constellation
         [Tooltip("어두운 별을 끌어올리는 정도(0~0.7). 실제 하늘은 어두운 별이 많아 휑해 보일 수 있다")]
         [Range(0f, 0.7f)] public float realSkyFaintBoost = 0.25f;
 
+        // ------------------------------------------------------------------ 진짜 별자리 모드
+
+        [Header("진짜 별자리 모드")]
+        [Tooltip("손을 들면 '나만의 별자리 / 진짜 별자리'를 고르게 한다. 끄면 바로 나만의 별자리로 간다")]
+        public bool enableRealMode = true;
+        [Tooltip("고를 수 있는 별자리: 오늘 저녁 이 고도(도) 위에 떠 있는 것")]
+        public float realMinAltitude = 25f;
+        [Tooltip("한 번에 보여 주는 별자리 수")]
+        public int realChoiceCount = 3;
+        [Tooltip("따라 잇기에서 모양 별 말고 헷갈리게 하는 별 수")]
+        public int realDistractors = 6;
+        [Tooltip("따라 잇기에서 별자리가 차지하는 최대 너비(도)")]
+        public float realFigureWidth = 70f;
+        [Tooltip("실제 자리로 돌려보낸 뒤 그 자리를 보여 주는 시간(초)")]
+        public float realLookSeconds = 4f;
+        [Tooltip("마지막 화면(몇 번째로 찾았는지, 이어 하기) 유지 시간(초)")]
+        public float realEndSeconds = 15f;
+        [Tooltip("모드 고르기 아이콘 사이 간격(m)")]
+        public float modeSpacing = 0.3f;
+        [Tooltip("은빛 도감: 누군가 찾은 별자리를 대기 화면 하늘에 은빛 선으로 남긴다")]
+        public bool showFoundFigures = true;
+        [Range(0f, 2f)] public float foundFigureBrightness = 0.45f;
+        public Color realFigureColor = new Color(0.78f, 0.86f, 1f);
+        public Color modeOwnColor = new Color(1f, 0.85f, 0.5f);
+        public Color modeRealColor = new Color(0.7f, 0.85f, 1f);
+
         // ------------------------------------------------------------------ 무인 전시
 
         [Header("무인 장기 전시")]
@@ -568,6 +594,26 @@ namespace Constellation
         public string msgVoiceFinish = "소원을 빌듯이 두 손을 모으면 별자리가 완성돼요";
         public string msgVoiceChoice = "마음에 들면 남기기를 집어 보세요";
         public string msgVoiceLookUp = "위를 올려다보세요";
+        [Header("진짜 별자리 문구")]
+        public string msgModeQuestion = "어떤 별자리를 만나 볼까요?";
+        public string msgModeOwn = "나만의 별자리\n<size=70%>별을 이어 나만의 모양을 만들어요</size>";
+        public string msgModeReal = "진짜 별자리\n<size=70%>오늘 밤 하늘의 별자리를 따라 이어요</size>";
+        public string msgRealQuestion = "오늘 밤 하늘에서 어떤 별자리를 찾아볼까요?";
+        public string msgRealTraceHint = "깜빡이는 별부터 차례로 집어 이어 보세요";
+        public string msgRealWrong = "깜빡이는 별을 집어 보세요";
+        [Tooltip("{0}: 이름, {1}: 은/는, {2}: 방향(남동쪽 등)")]
+        public string msgRealFly = "{0}{1} 오늘 밤 {2} 하늘에 있어요";
+        [Tooltip("{0}: 이름, {1}: 을/를, {2}: 번호")]
+        public string msgRealFound = "{0}{1} 찾은 {2}번째 사람이에요";
+        [Tooltip("{0}: 이름, {1}: 을/를")]
+        public string msgRealFoundNoNumber = "{0}{1} 찾았어요";
+        [Tooltip("{0}: 주소, {1}: 이름, {2}: 을/를")]
+        public string msgRealFindCard = "휴대폰에서 <b>{0}</b> 의 '진짜 별자리'에서\n'{1}'{2} 찾아보세요. 나만의 별자리도 만들어 볼까요?";
+        [Tooltip("{0}: 주소(읽는 법)")]
+        public string msgRealFindNarration = "휴대폰에서 {0}에 들어가면, 진짜 별자리에서 다시 볼 수 있어요. 나만의 별자리도 만들어 볼까요?";
+        public string msgRealContinue = "나만의 별자리 만들기";
+        public string msgRealDone = "마치기";
+        public string msgVoiceRealTrace = "깜빡이는 별을 엄지와 검지로 집어 보세요";
 
         // ------------------------------------------------------------------ 비주얼
 

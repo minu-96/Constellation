@@ -70,6 +70,63 @@ namespace Constellation
             }
         }
 
+        /// <summary>
+        /// 진짜 별자리 따라 잇기: 이 별을 집으라고 깜빡인다. 집기 판정에서도 이 별을 조금 더 너그럽게 잡는다. -1이면 없음.
+        /// </summary>
+        public int PreferredIndex { get; set; } = -1;
+        /// <summary>안내 선의 시작 별(마지막으로 이은 별). -1이면 안내 선을 그리지 않는다.</summary>
+        public int GuideFromIndex { get; set; } = -1;
+
+        LineRenderer m_GuideLine;
+
+        /// <summary>
+        /// 정해진 모양으로 별을 띄운다(진짜 별자리 따라 잇기). 앞의 별들이 모양 별이고(directions 순서), 그 뒤에 헷갈리게 하는 별을 더한다.
+        /// </summary>
+        /// <param name="directions">구역 기준(기준점 회전 안쪽) 방향</param>
+        /// <param name="sizes">모양 별의 크기(m). null이면 크기 범위 안에서 정한다</param>
+        public void SpawnShape(Vector3 anchorPosition, Quaternion anchorRotation, IList<Vector3> directions, IList<float> sizes, int distractors)
+        {
+            Clear();
+            StarZonePreset zone = m_Config.ActiveStarZone;
+            m_Distance = zone.distance;
+            m_BaseRotation = anchorRotation;
+            m_Root.position = anchorPosition;
+            m_Root.rotation = anchorRotation;
+            m_Root.localScale = Vector3.one;
+            m_SpawnTime = Time.time;
+
+            m_Directions.Clear();
+            for (int i = 0; i < directions.Count; i++)
+                m_Directions.Add(directions[i].normalized);
+            int figureCount = m_Directions.Count;
+            for (int n = 0, guard = 0; n < distractors && guard < distractors * 30; guard++)
+            {
+                float azimuth = Random.Range(-zone.azimuthHalfRange, zone.azimuthHalfRange);
+                float elevation = Random.Range(zone.elevationMin, zone.elevationMax);
+                Vector3 direction = Quaternion.Euler(-elevation, azimuth, 0f) * Vector3.forward;
+                if (!FarFromOthers(direction, m_Config.starMinSeparation * 1.4f))
+                    continue;
+                m_Directions.Add(direction);
+                n++;
+            }
+
+            for (int i = 0; i < m_Directions.Count; i++)
+            {
+                Star star = new Star();
+                star.localPosition = m_Directions[i] * m_Distance;
+                bool figure = i < figureCount;
+                star.baseSize = figure && sizes != null && i < sizes.Count
+                    ? sizes[i]
+                    : Random.Range(m_Config.starSizeRange.x, Mathf.Lerp(m_Config.starSizeRange.x, m_Config.starSizeRange.y, figure ? 1f : 0.5f));
+                star.phase = Random.Range(0f, Mathf.PI * 2f);
+                star.appearDelay = figure ? i * 0.06f : Random.Range(0.2f, 0.9f);
+                star.glow = GlowSprite.Create("Star " + i, m_Root, star.baseSize, m_Config.starColor, 0f);
+                star.transform = star.glow.transform;
+                star.transform.localPosition = star.localPosition;
+                m_Stars.Add(star);
+            }
+        }
+
         /// <summary>후보 별을 뿌린다. 기준점은 체험자의 머리 위치와 바라보는 방향이다.</summary>
         public void Spawn(Vector3 anchorPosition, Quaternion anchorRotation)
         {
@@ -151,6 +208,10 @@ namespace Constellation
 
         public void Clear()
         {
+            PreferredIndex = -1;
+            GuideFromIndex = -1;
+            if (m_GuideLine != null)
+                m_GuideLine.enabled = false;
             for (int i = 0; i < m_Stars.Count; i++)
             {
                 if (m_Stars[i].transform != null)
@@ -252,6 +313,10 @@ namespace Constellation
         /// <summary>주어진 위치에서 반경 안에 있는 가장 가까운 별. 없으면 -1.</summary>
         public int FindNearest(Vector3 worldPosition, float radius)
         {
+            // 따라 잇기 중이면 깜빡이는 별을 조금 더 너그럽게 잡는다.
+            if (PreferredIndex >= 0 && PreferredIndex < m_Stars.Count
+                && (m_Stars[PreferredIndex].transform.position - worldPosition).sqrMagnitude <= radius * radius * 2.25f)
+                return PreferredIndex;
             int best = -1;
             float bestSqr = radius * radius;
             for (int i = 0; i < m_Stars.Count; i++)
@@ -405,6 +470,14 @@ namespace Constellation
                         }
                     }
                 }
+                else if (i == PreferredIndex && m_CandidatesVisible)
+                {
+                    // 다음에 집을 별: 숨 쉬듯 크게 깜빡인다.
+                    float pulse = 0.5f + 0.5f * Mathf.Sin(Time.time * 5f);
+                    targetSize = star.baseSize * (1.4f + 0.5f * pulse);
+                    targetIntensity = 1.8f + 1.6f * pulse;
+                    color = m_Config.starHoverColor;
+                }
                 else if (star.hovered)
                 {
                     targetSize = star.baseSize * 1.6f;
@@ -428,6 +501,30 @@ namespace Constellation
             }
 
             UpdateRings(dt);
+            UpdateGuideLine();
+        }
+
+        // 마지막으로 이은 별에서 다음 별까지 흐린 안내 선을 그린다.
+        void UpdateGuideLine()
+        {
+            bool show = m_CandidatesVisible && GuideFromIndex >= 0 && PreferredIndex >= 0 && GuideFromIndex != PreferredIndex
+                && GuideFromIndex < m_Stars.Count && PreferredIndex < m_Stars.Count;
+            if (m_GuideLine == null)
+            {
+                if (!show)
+                    return;
+                m_GuideLine = VisualFactory.CreateLine("Guide Line", m_Root, m_Config.lineWidth * 0.6f, m_Config.starHoverColor, false);
+                m_GuideLine.positionCount = 2;
+            }
+            m_GuideLine.enabled = show;
+            if (!show)
+                return;
+            m_GuideLine.SetPosition(0, m_Stars[GuideFromIndex].localPosition);
+            m_GuideLine.SetPosition(1, m_Stars[PreferredIndex].localPosition);
+            float pulse = 0.25f + 0.2f * Mathf.Sin(Time.time * 4f);
+            Color tint = new Color(1f, 1f, 1f, pulse);
+            m_GuideLine.startColor = tint;
+            m_GuideLine.endColor = tint;
         }
 
         // 지금 핀치하면 잡힐 별에 고리를 띄운다. 이미 고른 별에는 띄우지 않는다.
