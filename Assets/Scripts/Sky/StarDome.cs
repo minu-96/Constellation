@@ -30,10 +30,13 @@ namespace Constellation
         /// <param name="ridges">능선 높이(0~1). 그 아래에는 별을 만들지 않는다.</param>
         /// <param name="ridgeMaxY">능선 최고 높이(방향 벡터의 y)</param>
         /// <param name="reflectionShoreY">호수 반사를 그릴 때 물가의 깊이(y). 0 이하면 반사를 그리지 않는다.</param>
-        public void Init(ConstellationConfig config, float[][] ridges, float ridgeMaxY, int count, float reflectionShoreY)
+        /// <param name="realSky">실제 밤하늘. 있으면 무작위 별 대신 실제 별(6등급까지)을 놓는다.</param>
+        public void Init(ConstellationConfig config, float[][] ridges, float ridgeMaxY, int count, float reflectionShoreY, RealSky realSky = null)
         {
             m_BaseBrightness = config.backgroundStarBrightness;
-            m_Mesh = BuildMesh(ridges, ridgeMaxY, Mathf.Clamp(count, 100, 12000));
+            m_Mesh = realSky != null
+                ? BuildRealMesh(realSky, ridges, ridgeMaxY, config.realSkyFaintBoost, config.qualityTier == QualityTier.Low ? 5.0f : 6.0f)
+                : BuildMesh(ridges, ridgeMaxY, Mathf.Clamp(count, 100, 12000));
 
             m_Material = VisualFactory.CreateMaterial("StarDome");
             m_Material.SetFloat("_Brightness", config.backgroundStarBrightness);
@@ -129,6 +132,65 @@ namespace Constellation
             mesh.SetColors(colors);
             mesh.SetTriangles(triangles, 0);
             // 셰이더에서 별을 펴고 뒤집으므로, 잘려 사라지지 않게 경계를 넉넉히 둔다.
+            mesh.bounds = new Bounds(Vector3.zero, Vector3.one * 2.5f);
+            mesh.UploadMeshData(true);
+            return mesh;
+        }
+
+        // 실제 별: 등급으로 밝기와 크기를, 색지수(B-V)로 색을 정한다. 지평선(능선) 아래 별은 뺀다.
+        static Mesh BuildRealMesh(RealSky sky, float[][] ridges, float ridgeMaxY, float faintBoost, float magnitudeLimit)
+        {
+            int count = sky.StarCount;
+            List<Vector3> vertices = new List<Vector3>(count * 2);
+            List<Vector2> corners = new List<Vector2>(count * 2);
+            List<Vector4> data = new List<Vector4>(count * 2);
+            List<Color32> colors = new List<Color32>(count * 2);
+            List<int> triangles = new List<int>(count * 3);
+            System.Random random = new System.Random(5);
+
+            for (int s = 0; s < count; s++)
+            {
+                Vector3 direction;
+                float magnitude, colorIndex;
+                sky.GetStar(s, out direction, out magnitude, out colorIndex);
+                if (magnitude > magnitudeLimit || direction.y <= 0f)
+                    continue;
+                float azimuth = Mathf.Atan2(direction.x, direction.z);
+                if (direction.y < SkyData.HighestRidgeAt(ridges, azimuth) * ridgeMaxY + 0.009f)
+                    continue;
+
+                // 등급 -1.5(시리우스)~6을 0~1로. 어두운 별이 너무 묻히지 않게 조금 끌어올린다.
+                float m = Mathf.Clamp01((6.2f - magnitude) / 7.7f);
+                m = Mathf.Pow(m, Mathf.Clamp(1f - faintBoost, 0.3f, 1f));
+                float brightness = 0.16f + 0.55f * m * m + 2.6f * Mathf.Pow(m, 6f);
+                float size = 0.0019f + 0.0014f * m + 0.0045f * Mathf.Pow(m, 5f);
+                float speed = 0.8f + (float)random.NextDouble() * 2.4f;
+                float phase = (float)random.NextDouble();
+                Color32 tint = k_Tints[colorIndex < 0.0f ? 0 : colorIndex < 0.6f ? 1 : colorIndex < 1.2f ? 2 : 3];
+
+                int first = vertices.Count;
+                for (int corner = 0; corner < 4; corner++)
+                {
+                    vertices.Add(direction);
+                    corners.Add(new Vector2(corner == 0 || corner == 2 ? -1f : 1f, corner < 2 ? -1f : 1f));
+                    data.Add(new Vector4(size, speed, brightness, phase));
+                    colors.Add(tint);
+                }
+                triangles.Add(first);
+                triangles.Add(first + 2);
+                triangles.Add(first + 1);
+                triangles.Add(first + 2);
+                triangles.Add(first + 3);
+                triangles.Add(first + 1);
+            }
+
+            Mesh mesh = new Mesh();
+            mesh.name = "Star Dome (real)";
+            mesh.SetVertices(vertices);
+            mesh.SetUVs(0, corners);
+            mesh.SetUVs(1, data);
+            mesh.SetColors(colors);
+            mesh.SetTriangles(triangles, 0);
             mesh.bounds = new Bounds(Vector3.zero, Vector3.one * 2.5f);
             mesh.UploadMeshData(true);
             return mesh;

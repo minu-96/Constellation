@@ -473,6 +473,21 @@ namespace Constellation
         [Tooltip("카드 미리보기까지의 거리(m)")]
         public float cardDistance = 1.3f;
 
+        // ------------------------------------------------------------------ 실제 밤하늘
+
+        [Header("실제 밤하늘")]
+        [Tooltip("배경 별을 실제 별(6등급까지)로 그린다. 오늘 날짜 저녁 하늘. 끄면 예전의 무작위 별")]
+        public bool enableRealSky = true;
+        [Tooltip("몇 시의 하늘을 보여 줄지(한국 시간, 0~24)")]
+        public float realSkyHour = 21f;
+        [Tooltip("관측 위치(위도, 경도). 기본은 서울")]
+        public float realSkyLatitude = 37.57f;
+        public float realSkyLongitude = 126.98f;
+        [Tooltip("체험 공간의 정면(+Z)에 올 방위(도, 북 0·동 90·남 180·서 270). 남쪽 하늘에 별자리가 가장 많다")]
+        public float realSkyForwardAzimuth = 180f;
+        [Tooltip("어두운 별을 끌어올리는 정도(0~0.7). 실제 하늘은 어두운 별이 많아 휑해 보일 수 있다")]
+        [Range(0f, 0.7f)] public float realSkyFaintBoost = 0.25f;
+
         // ------------------------------------------------------------------ 무인 전시
 
         [Header("무인 장기 전시")]

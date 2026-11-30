@@ -100,6 +100,15 @@ namespace Constellation
             renderer.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
             renderer.receiveShadows = false;
 
+            // 실제 밤하늘이면 은하수도 실제 방향(은하면)에 놓는다.
+            RealSky realSky = RealSky.Get(m_Config);
+            if (realSky != null)
+            {
+                Vector3 pole, center;
+                realSky.GalacticFrame(out pole, out center);
+                SkyData.SetGalacticFrame(pole.x, pole.y, pole.z, center.x, center.y, center.z);
+            }
+
             // 은하수 그림은 계산이 무거워 백그라운드에서 만들고, 다 되면 서서히 나타나게 한다.
             if (m_Config.enableMilkyWay)
                 m_MilkyWayTask = System.Threading.Tasks.Task.Run(() => SkyData.BuildMilkyWayPixels());
@@ -201,7 +210,7 @@ namespace Constellation
             GameObject go = new GameObject("Star Dome");
             go.transform.SetParent(transform, false);
             m_StarDome = go.AddComponent<StarDome>();
-            m_StarDome.Init(m_Config, ridges, ridgeMaxY, count, reflection ? shoreY : 0f);
+            m_StarDome.Init(m_Config, ridges, ridgeMaxY, count, reflection ? shoreY : 0f, RealSky.Get(m_Config));
         }
 
         void BuildShootingStars()

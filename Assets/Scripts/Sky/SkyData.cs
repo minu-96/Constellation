@@ -16,10 +16,30 @@ namespace Constellation
         public const int MilkyWayWidth = 512;
         public const int MilkyWayHeight = 256;
 
-        // 은하수 띠는 이 축에 수직인 큰 원을 따라 놓인다.
-        const float k_AxisX = 0.3504f;
-        const float k_AxisY = 0.5006f;
-        const float k_AxisZ = 0.7916f;
+        // 은하수 띠는 이 축에 수직인 큰 원을 따라 놓인다. 실제 밤하늘을 쓰면 은하 북극 방향으로 바꾼다(SetGalacticFrame).
+        static float k_AxisX = 0.3504f;
+        static float k_AxisY = 0.5006f;
+        static float k_AxisZ = 0.7916f;
+        static bool s_HasCenter;
+        static float s_CenterX, s_CenterY, s_CenterZ;
+
+        /// <summary>
+        /// 은하수를 실제 위치에 놓는다. pole: 은하 북극 방향, center: 은하 중심 방향(체험 공간 기준 단위 벡터).
+        /// 은하수 그림을 만들기(BuildMilkyWayPixels) 전에, 메인 스레드에서 한 번 부른다.
+        /// </summary>
+        public static void SetGalacticFrame(float poleX, float poleY, float poleZ, float centerX, float centerY, float centerZ)
+        {
+            float length = (float)Math.Sqrt(poleX * poleX + poleY * poleY + poleZ * poleZ);
+            if (length < 0.0001f)
+                return;
+            k_AxisX = poleX / length;
+            k_AxisY = poleY / length;
+            k_AxisZ = poleZ / length;
+            s_CenterX = centerX;
+            s_CenterY = centerY;
+            s_CenterZ = centerZ;
+            s_HasCenter = true;
+        }
 
         /// <summary>은하수 띠에 얼마나 가까운지(0~1). 별 밀도를 정할 때도 쓴다.</summary>
         public static float MilkyWayBand(float x, float y, float z)
@@ -127,6 +147,12 @@ namespace Constellation
 
             // 밝은 중심부의 방향: 띠 위에서 하늘 쪽으로 올라온 한 점
             float cx = -k_AxisZ, cy = 0.45f, cz = k_AxisX;
+            if (s_HasCenter)
+            {
+                cx = s_CenterX;
+                cy = s_CenterY;
+                cz = s_CenterZ;
+            }
             float along = cx * k_AxisX + cy * k_AxisY + cz * k_AxisZ;
             cx -= k_AxisX * along; cy -= k_AxisY * along; cz -= k_AxisZ * along;
             float length = (float)Math.Sqrt(cx * cx + cy * cy + cz * cz);
