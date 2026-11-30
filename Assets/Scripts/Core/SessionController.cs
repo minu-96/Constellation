@@ -35,6 +35,8 @@ namespace Constellation
         [NonSerialized] public CardService cardService;
         [NonSerialized] public SharedSky sharedSky;
         [NonSerialized] public SkyAscend skyAscend;
+        [NonSerialized] public VoicePrompts voicePrompts;
+        [NonSerialized] public EdgeArrow edgeArrow;
         [NonSerialized] public KeywordSky keywordSky;
         [NonSerialized] public AudioManager audioManager;
 
@@ -82,6 +84,11 @@ namespace Constellation
         bool m_ControllersHeld;
         readonly List<InputDevice> m_DeviceBuffer = new List<InputDevice>();
 
+        // ---- 안내: 이번 체험에서 이미 들려준 음성 안내, 화살표가 가리킬 곳
+        readonly HashSet<string> m_VoiceSaid = new HashSet<string>();
+        Vector3 m_AscendTargetCenter;
+        Vector3 m_FinalPanelPosition;
+
         // ---- 타이머
         float m_StateEnterTime;
         float m_LastActivityTime;
@@ -114,6 +121,9 @@ namespace Constellation
             gestures.ClearRequested += OnClearRequested;
             if (skyAscend != null)
                 skyAscend.Arrived += OnAscendArrived;
+
+            if (voicePrompts != null)
+                voicePrompts.Preload(new[] { config.msgVoiceKeyword, config.msgVoiceFirstStar, config.msgVoiceFinish, config.msgVoiceChoice, config.msgVoiceLookUp });
 
             m_Started = true;
             State = SessionState.Idle;
@@ -326,6 +336,7 @@ namespace Constellation
             m_NoHandSeconds = hands.AnyHandTracked ? 0f : m_NoHandSeconds + Time.unscaledDeltaTime;
             UpdatePresence();
             UpdateControllers();
+            UpdateGuidance();
 
             switch (State)
             {
@@ -749,6 +760,14 @@ namespace Constellation
             sharedSky.FaceSlot(slot, m_AnchorRotation * Vector3.forward);
             List<Vector3> targets = new List<Vector3>();
             sharedSky.GetWorldPoints(slot, m_Shape, head.position, targets);
+            m_AscendTargetCenter = head.position;
+            if (targets.Count > 0)
+            {
+                Vector3 sum = Vector3.zero;
+                for (int i = 0; i < targets.Count; i++)
+                    sum += targets[i];
+                m_AscendTargetCenter = sum / targets.Count;
+            }
             skyAscend.FlyTo(targets, SharedSky.LineAngle, SharedSky.StarAngle);
             audioManager.PlayComplete();
         }
@@ -775,10 +794,95 @@ namespace Constellation
 
             string name = m_ResultName ?? string.Empty;
             bool uploaded = cardService.IsReady;
-            guide.SetHint(uploaded ? string.Format(config.msgAscended, name, KoreanText.SubjectParticle(name)) : string.Empty);
-            cardService.Show(m_AnchorPosition, m_AnchorRotation, m_CaptureTexture, m_ResultName, m_ResultStory);
+            // 이름·번호·주소는 마지막 화면 안에 있으므로, 시선 아래의 자막은 비워 화면과 겹치지 않게 한다.
+            guide.SetHint(string.Empty);
+            // 별자리가 도착했을 때 보고 있던 쪽에 띄운다. 너무 높거나 낮으면 읽기 편한 높이로 맞춘다.
+            Vector3 look = head.forward;
+            Vector3 flat = new Vector3(look.x, 0f, look.z);
+            if (flat.sqrMagnitude < 0.0001f)
+                flat = m_AnchorRotation * Vector3.forward;
+            float pitch = Mathf.Clamp(Mathf.Asin(Mathf.Clamp(look.y, -1f, 1f)) * Mathf.Rad2Deg, -10f, 35f);
+            Quaternion panelRotation = Quaternion.LookRotation(flat.normalized, Vector3.up) * Quaternion.Euler(-pitch, 0f, 0f);
+            cardService.Show(head.position, panelRotation, m_CaptureTexture, m_ResultName, m_ResultStory);
+            m_FinalPanelPosition = head.position + panelRotation * Vector3.forward * config.cardDistance;
             if (uploaded && config.narrateFindAddress)
                 narration.Play(string.Format(config.msgFindNarration, name, KoreanText.SubjectParticle(name), config.findAddressSpoken), 0.8f);
+        }
+
+        // ================================================================ 안내(자막 밝기, 화살표, 음성)
+
+        void UpdateGuidance()
+        {
+            guide.SetLastActivity(m_LastActivityTime);
+
+            // 별을 잇는 동안에는 글자를 흐리게, 집고 있을 때는 더 흐리게 한다.
+            float dim = 1f;
+            if (State == SessionState.Drawing)
+            {
+                bool pinching = hands.Left.isPinching || hands.Right.isPinching;
+                dim = config.guideDimWhileDrawing * (pinching ? 0.6f : 1f);
+            }
+            guide.SetDim(dim);
+
+            if (edgeArrow != null)
+                edgeArrow.SetTarget(ArrowTarget());
+            UpdateVoice();
+        }
+
+        // 지금 봐야 할 것. 시야 밖에 있으면 화살표가 그쪽을 가리킨다.
+        Vector3? ArrowTarget()
+        {
+            switch (State)
+            {
+                case SessionState.KeywordSelect:
+                    if (m_Keyword == null && keywordSelector.OrbCount > 0)
+                        return keywordSelector.GetOrbPosition(keywordSelector.OrbCount / 2);
+                    return null;
+                case SessionState.Result:
+                    if (m_ChoiceShown)
+                        return confirmButton.Position;
+                    return null;
+                case SessionState.Card:
+                    if (UseAscend && m_AscendLaunched && skyAscend.IsFlying)
+                        return m_AscendTargetCenter;
+                    if (m_FinalShown)
+                        return m_FinalPanelPosition;
+                    return null;
+                default:
+                    return null;
+            }
+        }
+
+        // 막혔을 때 한 번만 짧게 말해 준다(체험 한 번에 문장마다 한 번). 이야기를 읽는 중에는 말하지 않는다.
+        void UpdateVoice()
+        {
+            if (voicePrompts == null || !config.enableVoicePrompts || narration.IsBusy || voicePrompts.IsPlaying)
+                return;
+            float idle = Now - m_LastActivityTime;
+            float delay = config.voicePromptDelay;
+            string text = null;
+            switch (State)
+            {
+                case SessionState.KeywordSelect:
+                    if (m_Keyword == null && idle >= delay)
+                        text = config.msgVoiceKeyword;
+                    break;
+                case SessionState.Drawing:
+                    if (idle >= delay)
+                        text = drawer.Count == 0 ? config.msgVoiceFirstStar : drawer.Count >= config.minStars ? config.msgVoiceFinish : null;
+                    break;
+                case SessionState.Result:
+                    if (m_ChoiceShown && Now - m_ChoiceShownTime >= delay && idle >= delay)
+                        text = config.msgVoiceChoice;
+                    break;
+                case SessionState.Card:
+                    // 별자리가 높은 하늘로 날아가는데 고개를 들지 않았을 때
+                    if (UseAscend && m_AscendLaunched && skyAscend.IsFlying && head.forward.y < 0.35f)
+                        text = config.msgVoiceLookUp;
+                    break;
+            }
+            if (text != null && !m_VoiceSaid.Contains(text) && voicePrompts.Play(text))
+                m_VoiceSaid.Add(text);
         }
 
         // ================================================================ 무인 운영
@@ -1105,6 +1209,11 @@ namespace Constellation
             m_AddedToSky = false;
             if (skyAscend != null)
                 skyAscend.Stop();
+            m_VoiceSaid.Clear();
+            if (voicePrompts != null)
+                voicePrompts.Stop();
+            if (edgeArrow != null)
+                edgeArrow.Clear();
             resultView.Hide();
             cardService.Clear();
             guide.ClearAll();

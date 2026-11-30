@@ -49,7 +49,7 @@ namespace Constellation
             drawer.Init(config, hands, starField);
 
             GestureGuide gestureGuide = Create<GestureGuide>("Gesture Guide");
-            gestureGuide.Init(handVisual, headCamera.transform);
+            gestureGuide.Init(handVisual, headCamera.transform, config);
 
             FinishButton finishButton = Create<FinishButton>("Finish Button");
             finishButton.Init(config, hands);
@@ -86,6 +86,10 @@ namespace Constellation
 
             NarrationClient narration = Create<NarrationClient>("Narration");
             narration.Init(config);
+            VoicePrompts voicePrompts = Create<VoicePrompts>("Voice Prompts");
+            voicePrompts.Init(config);
+            EdgeArrow edgeArrow = Create<EdgeArrow>("Edge Arrow");
+            edgeArrow.Init(config, headCamera.transform);
             AudioManager audioManager = Create<AudioManager>("Audio Manager");
             audioManager.Init(config, headCamera.transform);
 
@@ -120,6 +124,8 @@ namespace Constellation
             session.cardService = cardService;
             session.sharedSky = sharedSky;
             session.skyAscend = skyAscend;
+            session.voicePrompts = voicePrompts;
+            session.edgeArrow = edgeArrow;
             session.keywordSky = keywordSky;
             session.audioManager = audioManager;
             session.Begin();

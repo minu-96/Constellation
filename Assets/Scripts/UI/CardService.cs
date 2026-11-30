@@ -123,6 +123,7 @@ namespace Constellation
                 m_Story.gameObject.SetActive(false);
                 m_Caption = TextFactory.Create("Card Caption", m_Root, 0.03f, new Vector2(0.64f, 0.2f), TextAlignmentOptions.Top, m_Config.textColor);
                 TextFactory.EnableAutoSize(m_Caption, 0.02f, 0.03f);
+                m_Caption.richText = true; // 주소를 굵게(<b>) 보여 준다
                 m_Caption.transform.localPosition = new Vector3(0f, -0.255f, 0f);
             }
         }

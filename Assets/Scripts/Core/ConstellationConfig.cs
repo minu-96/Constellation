@@ -52,6 +52,15 @@ namespace Constellation
     }
 
     /// <summary>체험 자세. 잡는 별의 높이와 거리가 달라진다.</summary>
+    /// <summary>안내 글자가 따라오는 방식</summary>
+    public enum GuideFollowMode
+    {
+        /// <summary>보고 있는 곳에서 조금 아래. 크게 벗어날 때만 따라온다(기본)</summary>
+        LazyGaze,
+        /// <summary>예전 방식: 좌우만 따라오고 높이는 고정</summary>
+        Horizon
+    }
+
     public enum PlayPosture
     {
         Standing,
@@ -108,7 +117,7 @@ namespace Constellation
         // 덮어쓴 뒤에는 판 번호를 올려 두므로, 그다음에 인스펙터에서 고친 값은 그대로 유지된다.
         // 기본값을 또 바꾸면 CurrentDefaultsVersion을 올리고 아래에 단계를 하나 더한다.
 
-        public const int CurrentDefaultsVersion = 3;
+        public const int CurrentDefaultsVersion = 4;
 
         [Header("기본값 판 (손대지 않는다)")]
         [Tooltip("코드가 기본값을 바꾼 항목을 에셋에 반영했는지 기억하는 번호. 직접 고치지 않는다")]
@@ -146,8 +155,18 @@ namespace Constellation
                 msgCardReady = "휴대폰에서 아래 주소로 들어가 별자리 이름을 찾아보세요";
             }
 
+            if (defaultsVersion < 4)
+            {
+                // 4판: 안내를 시선 근처로(따라오는 자막), 실제 밤하늘, 진짜 별자리 모드
+                guideFollowMode = GuideFollowMode.LazyGaze;
+                guideFollowSpeed = 3f;
+                guideDistance = 1.5f;
+                guideTextSize = 0.06f;
+                msgIdle = "손을 눈앞으로 들어 보세요";
+            }
+
             defaultsVersion = CurrentDefaultsVersion;
-            Debug.Log("[Constellation] 설정 기본값을 " + from + "판에서 " + CurrentDefaultsVersion + "판으로 갱신했습니다(무인 전시: 앉은 자세, 하늘에 올리기, 내 별자리 찾기).");
+            Debug.Log("[Constellation] 설정 기본값을 " + from + "판에서 " + CurrentDefaultsVersion + "판으로 갱신했습니다(안내 위치, 실제 밤하늘, 진짜 별자리).");
             return true;
         }
 
@@ -400,17 +419,45 @@ namespace Constellation
         [Tooltip("아이콘 높이를 머리보다 얼마나 낮출지(m)")]
         public float keywordDrop = 0.18f;
 
+        [Header("안내 글자 (따라오는 자막)")]
+        [Tooltip("LazyGaze: 보고 있는 곳에서 조금 아래, 크게 벗어날 때만 따라온다. Horizon: 예전 방식")]
+        public GuideFollowMode guideFollowMode = GuideFollowMode.LazyGaze;
+        [Tooltip("체험 중 안내를 시선에서 얼마나 아래에 둘지(도, 음수)")]
+        public float guideGazeOffset = -14f;
+        [Tooltip("대기 화면 제목과 안내를 시선에서 얼마나 아래에 둘지(도)")]
+        public float guideGazeOffsetIdle = -6f;
+        [Tooltip("시선이 이 각도(도)보다 많이 벗어나야 안내가 따라온다. 작게 둘러볼 때 흔들리지 않게 한다")]
+        public float guideDeadzone = 15f;
+        [Tooltip("안내가 올라갈 수 있는 최대 높이(도). 위를 아주 많이 볼 때 별을 가리지 않게")]
+        public float guideMaxElevation = 45f;
+        [Tooltip("안내가 내려갈 수 있는 최저 높이(도)")]
+        public float guideMinElevation = -35f;
+        [Tooltip("별을 잇는 동안 안내 글자의 밝기(0~1)")]
+        [Range(0f, 1f)] public float guideDimWhileDrawing = 0.45f;
+        [Tooltip("같은 안내가 이 시간(초) + 글자 수 × guideCollapsePerCharSeconds 동안 떠 있으면 작은 별로 접는다. 0이면 접지 않는다")]
+        public float guideCollapseBaseSeconds = 4f;
+        public float guideCollapsePerCharSeconds = 0.08f;
+        [Tooltip("접힌 뒤 이 시간(초) 동안 아무것도 안 하면 다시 펼친다")]
+        public float guideReexpandIdleSeconds = 6f;
+        [Tooltip("봐야 할 것이 시야 밖에 있으면 시야 가장자리에 화살표를 띄운다")]
+        public bool enableEdgeArrows = true;
+        [Tooltip("시범 손 옆에 '집기' 같은 짧은 이름표를 붙인다")]
+        public bool showGestureLabels = true;
+        [Tooltip("같은 단계에서 이 시간(초) 동안 아무것도 안 하면 짧은 음성 안내를 한 번 들려준다")]
+        public bool enableVoicePrompts = true;
+        public float voicePromptDelay = 8f;
+
         [Header("글자 배치 (기기 테스트 후 조정)")]
         [Tooltip("안내 문구까지의 거리(m)")]
-        public float guideDistance = 1.6f;
+        public float guideDistance = 1.5f;
         [Tooltip("대기 화면에서 안내 문구의 높이 각도(도)")]
         public float guideElevationIdle = 2f;
         [Tooltip("체험 중 안내 문구의 높이 각도(도). 음수면 시선보다 아래. 별과 겹치지 않게 한다")]
         public float guideElevation = -27f;
         [Tooltip("안내 문구 글자 크기(m)")]
-        public float guideTextSize = 0.075f;
+        public float guideTextSize = 0.06f;
         [Tooltip("안내 문구가 시선을 따라오는 빠르기")]
-        public float guideFollowSpeed = 2.5f;
+        public float guideFollowSpeed = 3f;
         [Tooltip("결과 글자까지의 거리(m)")]
         public float resultDistance = 2.5f;
         [Tooltip("별자리 이름 글자 크기(m)")]
@@ -496,6 +543,16 @@ namespace Constellation
         [Tooltip("마지막 화면 낭독. {0}: 이름, {1}: 이/가, {2}: 주소(읽는 법)")]
         public string msgFindNarration = "{0}{1} 모두의 하늘에 남았어요. 휴대폰에서 {2}에 들어가, 이름으로 찾아보세요.";
         public string msgControllers = "컨트롤러를 내려놓고 두 손을 눈앞으로 들어 보세요";
+        [Header("시범 손 이름표와 음성 안내")]
+        public string msgLabelPinch = "집기";
+        public string msgLabelDrag = "끌어서 잇기";
+        public string msgLabelLeftTap = "왼손으로 살짝 집기";
+        public string msgLabelHandsTogether = "두 손 모으기";
+        public string msgVoiceKeyword = "엄지와 검지로 마음에 드는 것을 하나 집어 보세요";
+        public string msgVoiceFirstStar = "엄지와 검지로 별을 집어 보세요";
+        public string msgVoiceFinish = "소원을 빌듯이 두 손을 모으면 별자리가 완성돼요";
+        public string msgVoiceChoice = "마음에 들면 남기기를 집어 보세요";
+        public string msgVoiceLookUp = "위를 올려다보세요";
 
         // ------------------------------------------------------------------ 비주얼
 

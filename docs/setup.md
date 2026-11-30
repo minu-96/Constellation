@@ -126,6 +126,11 @@ Unity 쪽 값은 모두 `Assets/Resources/ConstellationConfig.asset`에 있다(�
 | 무인 전시 | `findAddress`, `findAddressSpoken`, `narrateFindAddress` | `constellation-vr.pages.dev`, 읽는 법, 켬 |
 | 무인 전시 | `headsetOffResetSeconds`, `warnControllers` | 10초, 켬 |
 | 자세 | `posture` | Seated(강의실 의자에서 하는 무인 전시 기준) |
+| 안내 자막 | `guideFollowMode`, `guideGazeOffset`, `guideDeadzone` | LazyGaze, -14°(시선 아래), 15°(이만큼 벗어나야 따라옴) |
+| 안내 자막 | `guideMaxElevation`, `guideDimWhileDrawing` | 45°, 0.45(별 잇는 동안 흐리게) |
+| 안내 자막 | `guideCollapseBaseSeconds`, `guideReexpandIdleSeconds` | 4초(+글자당 0.08초) 뒤 작은 별로 접힘, 6초 멈추면 다시 펼침 |
+| 안내 | `enableEdgeArrows`, `showGestureLabels` | 켬(시야 밖 화살표), 켬(시범 손 옆 "집기" 등) |
+| 안내 | `enableVoicePrompts`, `voicePromptDelay` | 켬, 8초(막혔을 때 한 번 음성 안내. 처음 받은 음성은 헤드셋에 저장해 재사용) |
 | 모두의 하늘 | `enableSharedSky`, `sharedSkyMaxCount`, `sharedSkyLabelCount` | 켬, 40, 12 |
 | 모두의 하늘 | `sharedSkySize`, `sharedSkyBrightness` | 9°, 0.55 |
 | 키워드별 하늘 | `enableKeywordSky`, `keywordSkyIntensity` | 켬, 1.0 |
@@ -306,6 +311,7 @@ Quest는 화면을 초당 72번 그리므로 표시는 72를 넘지 않는다.
 - **짧은 주소**: `pages/_worker.js`가 Cloudflare Pages 프로젝트 `constellation-vr`로 배포되어 찾기 페이지와 카드 페이지만 Worker로 넘긴다. 배포는 저장소 최상위에서 `npx wrangler pages project create constellation-vr --production-branch main`(처음 한 번), `npx wrangler pages deploy pages --project-name constellation-vr --branch main`. 이름을 바꾸면 Config의 `findAddress`, `findAddressSpoken`도 바꾼다.
 - **헤드셋을 벗으면**: 10초가 지나면(또는 앱이 그만큼 멈췄다 돌아오면) 진행 중인 체험을 버리고 대기 화면으로 돌아간다.
 - **컨트롤러를 들고 있으면**: 손 대신 컨트롤러가 잡히면 "컨트롤러를 내려놓고 두 손을 눈앞으로 들어 보세요"를 띄운다. Quest 설정의 손 추적 자동 전환이 켜져 있어야 한다.
+- **안내 위치**: 체험자는 별을 잇느라 위를 본다. 그래서 안내 자막은 보고 있는 곳에서 14° 아래에 두고, 시선이 15° 넘게 벗어날 때만 따라온다. 별을 잇는 동안에는 흐려지고, 오래 떠 있으면 작은 별로 접혔다가 6초 동안 멈춰 있으면 다시 펼쳐진다. 봐야 할 것(키워드 아이콘, 남기기 버튼, 날아가는 별자리, 마지막 화면)이 시야 밖에 있으면 시야 가장자리에 화살표가 뜬다. 같은 단계에서 8초 동안 아무것도 안 하면 짧은 음성 안내가 한 번 나온다. 마지막 화면은 별자리가 도착했을 때 보고 있던 쪽에 뜬다.
 - **앱 아이콘**: `Assets/Art/AppIcon.png`(브로셔에서 자른 그림). 프로젝트를 열면 설정 메뉴가 기본 아이콘으로 넣는다(이미 아이콘이 있으면 그대로 둔다).
 - 중계 서버에 KV가 연결되어 있어야 한다([worker/README.md](../worker/README.md)). 서버가 없으면 이번 실행에서 만든 별자리만 하늘에 남는다.
 - `/wall`(모니터용 페이지)은 그대로 남아 있지만 이번 전시에서는 쓰지 않는다.
