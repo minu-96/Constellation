@@ -443,7 +443,26 @@ namespace Constellation
                 float targetSize = star.baseSize * (1f + 0.3f * near);
                 float targetIntensity = 1.15f * twinkle * (1f + 0.5f * near);
                 Color color = m_Config.starColor;
-                if (star.selected)
+                if (i == PreferredIndex && m_CandidatesVisible)
+                {
+                    // 다음에 집을 별: 숨 쉬듯 크게 깜빡인다. 이미 이은 별로 되돌아가야 할 때도 똑같이 깜빡여야
+                    // 찾을 수 있다(예전에는 이은 별의 밝기에 묻혀 시범 손이 뜰 때까지 찾기 어려웠다).
+                    float pulse = 0.5f + 0.5f * Mathf.Sin(Time.time * 5f);
+                    if (star.selected)
+                    {
+                        // 이은 별은 원래 크고 밝으므로 더 크게 출렁여야 눈에 띈다.
+                        targetSize = star.baseSize * (1.5f + 0.9f * pulse);
+                        targetIntensity = 1.6f + 2.6f * pulse;
+                        color = Color.Lerp(m_Config.starSelectedColor, m_Config.starHoverColor, pulse);
+                    }
+                    else
+                    {
+                        targetSize = star.baseSize * (1.4f + 0.5f * pulse);
+                        targetIntensity = 1.8f + 1.6f * pulse;
+                        color = m_Config.starHoverColor;
+                    }
+                }
+                else if (star.selected)
                 {
                     targetSize = star.baseSize * 1.7f;
                     targetIntensity = 2.4f;
@@ -469,14 +488,6 @@ namespace Constellation
                             color = m_Config.starHoverColor;
                         }
                     }
-                }
-                else if (i == PreferredIndex && m_CandidatesVisible)
-                {
-                    // 다음에 집을 별: 숨 쉬듯 크게 깜빡인다.
-                    float pulse = 0.5f + 0.5f * Mathf.Sin(Time.time * 5f);
-                    targetSize = star.baseSize * (1.4f + 0.5f * pulse);
-                    targetIntensity = 1.8f + 1.6f * pulse;
-                    color = m_Config.starHoverColor;
                 }
                 else if (star.hovered)
                 {
@@ -533,7 +544,9 @@ namespace Constellation
             for (int i = 0; i < m_Rings.Length; i++)
             {
                 int target = m_RingTargets[i];
-                bool show = m_CandidatesVisible && target >= 0 && target < m_Stars.Count && !m_Stars[target].selected
+                // 이미 고른 별에는 띄우지 않는다. 다만 따라 잇기에서 다음에 집을 별이면 되돌아가는 걸음이므로 띄운다.
+                bool show = m_CandidatesVisible && target >= 0 && target < m_Stars.Count
+                    && (!m_Stars[target].selected || target == PreferredIndex)
                     && !(i == 1 && target == m_RingTargets[0]);
                 m_RingLevels[i] = Mathf.MoveTowards(m_RingLevels[i], show ? 1f : 0f, dt * 8f);
                 GlowSprite ring = m_Rings[i];

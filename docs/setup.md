@@ -99,10 +99,10 @@ Unity 쪽 값은 모두 `Assets/Resources/ConstellationConfig.asset`에 있다(�
 | 초보 안내 | `enableFinishButton`, `finishButtonDrop`, `finishButtonRadius` | 끔, 9°, 0.06 m |
 | 양손 모으기 | `handsTogetherDistance` / `handsTogetherReleaseDistance` | 0.11 / 0.2 m |
 | 양손 모으기 | `handsTogetherHoldSeconds` | 0.7초 |
-| 되돌리기 | `undoGesture` | LeftPinch: 오른손으로 잇고, 왼손을 살짝 집었다 놓으면 마지막 선 취소, `clearHoldSeconds`(1.2초) 넘게 쥐면 전부 지움 (다른 선택지: PalmSwipe, MiddlePinch) |
+| 되돌리기 | `undoGesture` | Fist(기본): 양손으로 별을 잇고, 오른손 주먹을 쥐었다 펴면(`fistUndoMinSeconds` 0.25초 이상) 마지막 별 지우기, `clearHoldSeconds`(1.5초) 넘게 쥐면 전부 지움. 왼손 주먹을 `backHoldSeconds`(1초) 쥐고 있으면 이전 단계로 돌아감(별 잇기·결과 → 종류 고르기, 종류 고르기 → 모드 고르기, 진짜 별자리 따라 잇기 → 별자리 고르기). 다른 선택지: LeftPinch(오른손으로 잇고 왼손 핀치로 취소), PalmSwipe, MiddlePinch |
 | 별 잇기 | `selectWhileDragging` | 켬: 핀치한 채 끌어서 놓은 별로 잇는다. 지나가는 별은 잇지 않는다. 이미 그은 구간을 다시 지나도 선은 하나만 보인다 |
 | 별 간격 | `candidateStarCount` / `starRows` / `starMinSeparation` | 63개 / 7줄 / 9도 (흔들기 `starJitter` 0.45, 너무 붙으면 다시 흔든다) |
-| 다시 만들기 | `enableRedoChoice` / `maxRedoCount` / `choiceTimeoutSeconds` | 켬 / 2회 / 20초: 결과 화면에서 '남기기'를 골라야 카드·모두의 하늘에 올라간다. '다시 만들기'는 올리지 않고 같은 키워드로 새 별을 뿌린다. 고르지 않으면 20초 뒤 '남기기' |
+| 다시 만들기 | `enableRedoChoice` / `maxRedoCount` / `choiceTimeoutSeconds` | 켬 / 0(제한 없음) / 20초: 결과 화면에서 '남기기'를 골라야 카드·모두의 하늘에 올라간다. '다시 만들기'는 올리지 않고 별자리 종류 고르기로 돌아간다. 고르지 않으면 20초 뒤 '남기기' |
 | 되돌리기 | `undoSwipeSpeed` / `undoSwipeDistance` | 1.0 m/s / 0.22 m |
 | 손 인식 | `handCheckHoldSeconds` / `handLostGuideDelay` | 0.4 / 1.0초 |
 | 시간 | `keywordIdleTimeoutSeconds` / `drawingIdleTimeoutSeconds` | 45 / 90초 |
@@ -323,7 +323,7 @@ Quest는 화면을 초당 72번 그리므로 표시는 72를 넘지 않는다.
 
 - **하늘에 올리기**: '남기기'를 고르면 이은 별자리가 금빛 그대로 작아지며 모두의 하늘 제자리로 날아간다(4초). 하늘 전체가 돌아 그 자리가 체험자가 바라보던 쪽 높은 하늘에 온다. 다음 체험자는 대기 화면에서 그 별자리를 본다.
 - **마지막 화면**: 그림·번호·이름과 "휴대폰에서 **constellation-vr.pages.dev** 에 들어가 '이름'을 찾아보세요"를 18초 동안 보여 주고 한 번 읽어 준다. 서버에 올라가지 못했으면 "이 하늘에만 남았어요"라고만 알린다.
-- **내 별자리 찾기**: `https://constellation-vr.pages.dev/`(Worker의 `GET /`)에서 이름 일부나 번호로 찾고, 누르면 카드 페이지가 열린다. 검색어가 없으면 최근 30개가 나온다. 보관 목록은 최근 1000개, 카드는 365일 보관한다.
+- **내 별자리 찾기**: `https://constellation-vr.pages.dev/`(Worker의 `GET /`)에서 이름 일부나 번호로 찾고, 누르면 카드 페이지가 열린다. 검색어가 없으면 최근 15개가 나온다. 보관 목록은 최근 1000개, 카드는 365일 보관한다.
 - **짧은 주소**: `pages/_worker.js`가 Cloudflare Pages 프로젝트 `constellation-vr`로 배포되어 찾기 페이지와 카드 페이지만 Worker로 넘긴다. 배포는 저장소 최상위에서 `npx wrangler pages project create constellation-vr --production-branch main`(처음 한 번), `npx wrangler pages deploy pages --project-name constellation-vr --branch main`. 이름을 바꾸면 Config의 `findAddress`, `findAddressSpoken`도 바꾼다.
 - **헤드셋을 벗으면**: 10초가 지나면(또는 앱이 그만큼 멈췄다 돌아오면) 진행 중인 체험을 버리고 대기 화면으로 돌아간다.
 - **컨트롤러를 들고 있으면**: 손 대신 컨트롤러가 잡히면 "컨트롤러를 내려놓고 두 손을 눈앞으로 들어 보세요"를 띄운다. Quest 설정의 손 추적 자동 전환이 켜져 있어야 한다.

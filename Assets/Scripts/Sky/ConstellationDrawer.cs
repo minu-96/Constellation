@@ -47,6 +47,12 @@ namespace Constellation
         int m_MissStreak;
         // 별 잇기가 시작된 뒤에 새로 쥔 핀치만 끌어서 잇기에 쓴다(키워드를 고르던 핀치가 이어져 별이 잡히지 않게).
         readonly bool[] m_DragArmed = new bool[2];
+        // 한 번 집을 때 별은 하나만: 집는 순간 새 별을 이었으면, 놓을 때는 더 잇지 않는다(가까운 별이 함께 이어지던 문제).
+        readonly bool[] m_PinchAdded = new bool[2];
+        // 집은 자리. 손을 거의 움직이지 않고 놓았으면 끌어서 잇기가 아니다.
+        readonly Vector3[] m_PinchStart = new Vector3[2];
+        // 끌어서 잇기로 인정하는 최소 이동 거리(m)
+        const float k_MinDragDistance = 0.03f;
         // 선 위에서 각 별이 놓인 자리(0~1, 길이 기준). 빛을 별에서 별로 옮길 때 쓴다.
         readonly float[] m_StarUv = new float[16];
         bool m_Engraved;
@@ -198,6 +204,8 @@ namespace Constellation
             if (LeftHandCancels && side == HandSide.Left)
                 return;
             m_DragArmed[(int)side] = true;
+            m_PinchAdded[(int)side] = false;
+            m_PinchStart[(int)side] = position;
 
             int index = m_StarField.FindNearest(position, GrabRadius);
             if (index < 0)
@@ -210,7 +218,7 @@ namespace Constellation
             }
             m_MissStreak = 0;
             // 처음 핀치로 잡을 때는 이미 이은 별도 바로 이을 수 있다.
-            TrySelectIndex(index, false);
+            m_PinchAdded[(int)side] = TrySelectIndex(index, false);
         }
 
         // 끌던 핀치를 놓았다: 놓은 곳이 별이면 마지막 별에서 그 별로 잇는다. 지나간 별은 잇지 않는다.
@@ -219,14 +227,21 @@ namespace Constellation
             int i = (int)side;
             int target = m_DragTarget[i];
             bool armed = m_DragArmed[i];
+            bool added = m_PinchAdded[i];
             m_DragTarget[i] = -1;
             m_DragArmed[i] = false;
+            m_PinchAdded[i] = false;
+            if (added)
+                return;
             if (!m_Active || !armed || !m_Config.selectWhileDragging || target < 0 || target >= m_StarField.Count)
                 return;
             if (LeftHandCancels && side == HandSide.Left)
                 return;
             // 추적이 끊겨서 핀치가 풀린 경우는 놓은 것으로 보지 않는다.
             if (!m_Hands.Get(side).isTracked)
+                return;
+            // 거의 움직이지 않았으면 끌어서 잇기가 아니다(제자리에서 집었다 놓기).
+            if (Vector3.Distance(m_PinchStart[i], m_Hands.Get(side).pinchPoint) < k_MinDragDistance)
                 return;
             TrySelectIndex(target, false);
         }
@@ -241,11 +256,11 @@ namespace Constellation
             }
         }
 
-        // requireDwell: 이미 이은 별로 다시 이을 때 잠시 머물러야 하는지.
-        void TrySelectIndex(int index, bool requireDwell)
+        // requireDwell: 이미 이은 별로 다시 이을 때 잠시 머물러야 하는지. 별을 이었으면 true.
+        bool TrySelectIndex(int index, bool requireDwell)
         {
             if (index < 0)
-                return;
+                return false;
 
             // 따라 잇기: 깜빡이는 별만 잇는다. 이미 이은 별로 되돌아가는 걸음도 머무를 필요 없이 바로 잇는다.
             bool guided = GuidedTarget >= 0;
@@ -257,7 +272,7 @@ namespace Constellation
                     if (GuidedWrong != null)
                         GuidedWrong(index);
                 }
-                return;
+                return false;
             }
             if (guided)
                 requireDwell = false;
@@ -267,17 +282,17 @@ namespace Constellation
             {
                 // 방금 이은 별로 또 잇지는 않는다.
                 if (m_Selected.Count == 0 || m_Selected[m_Selected.Count - 1] == index)
-                    return;
+                    return false;
                 if (requireDwell)
                 {
                     if (index != m_DwellIndex)
                     {
                         m_DwellIndex = index;
                         m_DwellStart = Time.unscaledTime;
-                        return;
+                        return false;
                     }
                     if (Time.unscaledTime - m_DwellStart < k_RevisitDwellSeconds)
-                        return;
+                        return false;
                 }
             }
 
@@ -291,7 +306,7 @@ namespace Constellation
                     if (MaxReached != null)
                         MaxReached();
                 }
-                return;
+                return false;
             }
 
             m_Selected.Add(index);
@@ -304,6 +319,7 @@ namespace Constellation
             m_Grow = 0f;
             if (StarAdded != null)
                 StarAdded(m_Unique);
+            return true;
         }
 
         void Update()
@@ -315,8 +331,9 @@ namespace Constellation
             HandState right = m_Hands.Right;
 
             // 손이 가까이 간 별을 밝혀 어느 별이 잡힐지 보여 준다.
-            int hoverLeft = left.isTracked && !LeftHandCancels ? m_StarField.FindNearest(left.pinchPoint, GrabRadius) : -1;
-            int hoverRight = right.isTracked ? m_StarField.FindNearest(right.pinchPoint, GrabRadius) : -1;
+            // 주먹을 쥔 손(지우기·돌아가기 중)은 별을 가리키지 않는다.
+            int hoverLeft = left.isTracked && !left.isFist && !LeftHandCancels ? m_StarField.FindNearest(left.pinchPoint, GrabRadius) : -1;
+            int hoverRight = right.isTracked && !right.isFist ? m_StarField.FindNearest(right.pinchPoint, GrabRadius) : -1;
             m_StarField.SetHovered(hoverLeft, hoverRight);
             m_StarField.SetHandPoints(left.isTracked && !LeftHandCancels, left.pinchPoint, right.isTracked, right.pinchPoint);
 

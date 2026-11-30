@@ -10,7 +10,7 @@ using UnityEngine.InputSystem;
 namespace Constellation
 {
     /// <summary>
-    /// 양손 모으기(F-07)와 되돌리기(F-06) 제스처를 판정해 이벤트로 알린다.
+    /// 양손 모으기(F-07)와 되돌리기(F-06), 돌아가기(왼손 주먹) 제스처를 판정해 이벤트로 알린다.
     /// 별 개수 같은 조건은 여기서 보지 않는다. SessionController가 판단한다.
     /// </summary>
     public class GestureDetector : MonoBehaviour
@@ -20,8 +20,14 @@ namespace Constellation
         /// <summary>이은 선을 모두 지우라는 요청(LeftPinch: 왼손 핀치를 길게 쥐기).</summary>
         public event Action ClearRequested;
 
+        /// <summary>왼손 주먹을 쥐고 있었다(Fist: 이전 단계로 돌아가기).</summary>
+        public event Action BackRequested;
+
         /// <summary>꺼 두면 아무 제스처도 알리지 않는다. Drawing 상태에서만 켠다.</summary>
         public bool Detecting { get; set; }
+
+        /// <summary>왼손 주먹으로 돌아가기를 받을지. 돌아갈 단계가 있는 상태(종류 고르기, 별 잇기, 결과 고르기 등)에서 켠다.</summary>
+        public bool BackEnabled { get; set; }
 
         ConstellationConfig m_Config;
         HandInput m_Hands;
@@ -40,15 +46,44 @@ namespace Constellation
         float m_LeftHoldStart;
         bool m_LeftClearFired;
 
-        /// <summary>왼손을 길게 쥐는 중이면 0~1로 얼마나 찼는지. 아니면 0.</summary>
+        // 주먹(Fist): 오른손을 쥔 시각과 이미 전부 지웠는지, 왼손을 쥔 시각과 이미 돌아갔는지
+        bool m_RightFist;
+        float m_RightFistStart;
+        bool m_RightClearFired;
+        bool m_LeftFist;
+        float m_LeftFistStart;
+        bool m_BackFired;
+
+        /// <summary>전부 지우기(왼손 핀치 또는 오른손 주먹)를 길게 쥐는 중이면 0~1로 얼마나 찼는지. 아니면 0.</summary>
         public float ClearHoldProgress
         {
             get
             {
-                if (!Detecting || !m_LeftHolding || m_LeftClearFired || m_Config == null)
+                if (!Detecting || m_Config == null)
                     return 0f;
-                return Mathf.Clamp01((Time.unscaledTime - m_LeftHoldStart) / Mathf.Max(0.1f, m_Config.clearHoldSeconds));
+                float hold = Mathf.Max(0.1f, m_Config.clearHoldSeconds);
+                if (FistMode)
+                    return m_RightFist && !m_RightClearFired ? Mathf.Clamp01((Time.unscaledTime - m_RightFistStart) / hold) : 0f;
+                if (!m_LeftHolding || m_LeftClearFired)
+                    return 0f;
+                return Mathf.Clamp01((Time.unscaledTime - m_LeftHoldStart) / hold);
             }
+        }
+
+        /// <summary>왼손 주먹으로 돌아가기를 쥐는 중이면 0~1로 얼마나 찼는지. 아니면 0.</summary>
+        public float BackHoldProgress
+        {
+            get
+            {
+                if (!BackEnabled || !FistMode || !m_LeftFist || m_BackFired)
+                    return 0f;
+                return Mathf.Clamp01((Time.unscaledTime - m_LeftFistStart) / Mathf.Max(0.1f, m_Config.backHoldSeconds));
+            }
+        }
+
+        bool FistMode
+        {
+            get { return m_Config != null && m_Config.undoGesture == UndoGestureType.Fist; }
         }
 
         public void Init(ConstellationConfig config, HandInput hands, Transform head)
@@ -81,15 +116,25 @@ namespace Constellation
             m_UndoReadyTime = Time.unscaledTime + 0.5f;
             m_LeftHolding = false;
             m_LeftClearFired = false;
+            // 이미 쥔 채로 들어왔다면 한 번 폈다가 다시 쥐어야 인식한다(돌아가자마자 또 돌아가지 않게).
+            m_RightFist = m_Hands != null && m_Hands.Right.isFist;
+            m_RightClearFired = m_RightFist;
+            m_LeftFist = m_Hands != null && m_Hands.Left.isFist;
+            m_BackFired = m_LeftFist;
         }
 
         void Update()
         {
-            if (m_Config == null || !Detecting)
+            if (m_Config == null)
+                return;
+
+            UpdateBack();
+            if (!Detecting)
                 return;
 
             UpdateHandsTogether();
             UpdateLeftHold();
+            UpdateRightFist();
             if (m_Config.undoGesture == UndoGestureType.PalmSwipe)
             {
                 UpdateSwipe(HandSide.Left);
@@ -227,6 +272,70 @@ namespace Constellation
                 ClearRequested();
         }
 
+        // 오른손 주먹: 잠깐 쥐었다 펴면 마지막 별을 지우고, 계속 쥐고 있으면 전부 지운다(지운 뒤 펴도 아무 일 없다).
+        void UpdateRightFist()
+        {
+            if (!FistMode)
+                return;
+            HandState right = m_Hands.Right;
+            bool fist = right.isTracked && right.isFist;
+            if (fist && !m_RightFist)
+            {
+                m_RightFist = true;
+                m_RightFistStart = Time.unscaledTime;
+                m_RightClearFired = false;
+                return;
+            }
+            if (!m_RightFist)
+                return;
+            float held = Time.unscaledTime - m_RightFistStart;
+            if (fist)
+            {
+                if (!m_RightClearFired && held >= m_Config.clearHoldSeconds)
+                {
+                    m_RightClearFired = true;
+                    if (ClearRequested != null)
+                        ClearRequested();
+                }
+                return;
+            }
+            // 폈다. 쥔 채로 추적이 끊긴 것은 편 것으로 보지 않는다.
+            m_RightFist = false;
+            if (right.isTracked && !m_RightClearFired && held >= m_Config.fistUndoMinSeconds)
+                FireUndo();
+        }
+
+        // 왼손 주먹: 쥐고 있으면 이전 단계로 돌아간다. 한 번 돌아가면 손을 폈다가 다시 쥐어야 또 돌아간다.
+        void UpdateBack()
+        {
+            HandState left = m_Hands.Left;
+            bool fist = FistMode && left.isTracked && left.isFist;
+            if (!fist)
+            {
+                m_LeftFist = false;
+                m_BackFired = false;
+                return;
+            }
+            if (!m_LeftFist)
+            {
+                m_LeftFist = true;
+                m_LeftFistStart = Time.unscaledTime;
+            }
+            if (!BackEnabled)
+            {
+                // 돌아갈 수 없는 동안 쥔 시간은 세지 않는다(켜지자마자 돌아가지 않게).
+                m_LeftFistStart = Time.unscaledTime;
+                return;
+            }
+            if (m_BackFired)
+                return;
+            if (Time.unscaledTime - m_LeftFistStart < m_Config.backHoldSeconds)
+                return;
+            m_BackFired = true;
+            if (BackRequested != null)
+                BackRequested();
+        }
+
         void OnMiddlePinch(HandSide side)
         {
             if (m_Config == null || !Detecting || m_Config.undoGesture != UndoGestureType.MiddlePinch)
@@ -239,7 +348,7 @@ namespace Constellation
             if (Time.unscaledTime < m_UndoReadyTime)
                 return;
             // 왼손 탭은 실수로 두 번 나기 어려우므로 짧게 쉰다(연달아 여러 선을 지울 수 있게).
-            m_UndoReadyTime = Time.unscaledTime + (LeftPinchMode ? 0.25f : m_Config.undoCooldownSeconds);
+            m_UndoReadyTime = Time.unscaledTime + (LeftPinchMode || FistMode ? 0.25f : m_Config.undoCooldownSeconds);
             if (UndoRequested != null)
                 UndoRequested();
         }

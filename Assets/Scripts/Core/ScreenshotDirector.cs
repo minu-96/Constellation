@@ -113,12 +113,36 @@ namespace Constellation
                 yield return new WaitForSeconds(0.35f);
                 if (picked == 2)
                     yield return Shot("04_hover");
+                int before = m_Session.drawer.Count;
                 yield return PinchAt(target);
                 picked++;
+                // 한 번 집으면 별은 하나만 이어져야 한다(가까운 별이 함께 이어지던 문제).
+                Check("한 번 집기 = 별 하나", m_Session.drawer.Count == before + 1, before + "→" + m_Session.drawer.Count);
+                if (picked == 2)
+                {
+                    // 별 두 개를 처음 이으면 오른손 주먹(지우기) 시범이 잠깐 나온다.
+                    yield return new WaitForSeconds(0.8f);
+                    yield return Shot("05a_undo_demo");
+                }
+                if (picked == 3)
+                {
+                    // 세 개째에는 왼손 주먹(돌아가기) 시범이 지우기 시범에 이어 잠깐 나온다.
+                    yield return new WaitForSeconds(2.5f);
+                    yield return Shot("05b_back_demo");
+                }
                 if (picked == 4)
                 {
                     yield return new WaitForSeconds(0.1f);
                     yield return Shot("05_drawing");
+
+                    // 오른손 주먹을 잠깐 쥐었다 펴면 마지막 별이 지워진다. 확인한 뒤 같은 별을 다시 잇는다.
+                    int count = m_Session.drawer.Count;
+                    m_Script.rightFist = true;
+                    yield return new WaitForSeconds(0.5f);
+                    m_Script.rightFist = false;
+                    yield return new WaitForSeconds(0.4f);
+                    Check("오른손 주먹 짧게 = 마지막 별 지우기", m_Session.drawer.Count == count - 1, count + "→" + m_Session.drawer.Count);
+                    yield return PinchAt(target);
                 }
             }
             yield return new WaitForSeconds(0.5f);
@@ -184,15 +208,18 @@ namespace Constellation
 
         IEnumerator RunRealMode()
         {
-            m_Script.handVisible = false;
+            // 손을 내리지 않고 든 채로 다시 시작한다. 인사가 끝나면 곧바로 다음 체험이 시작되어야 한다
+            // (예전에는 손을 한 번 내렸다 들거나 10초를 더 기다려야 했다).
+            m_Script.handVisible = true;
+            m_Script.pitch = 8f;
+            m_Script.point = InFront(0.4f, -0.1f);
             yield return WaitForState(SessionState.Idle, m_Config.cardSeconds + 6f);
             if (m_Session.State != SessionState.Idle)
                 yield break;
-            yield return new WaitForSeconds(1.5f);
-            m_Script.pitch = 8f;
-            m_Script.handVisible = true;
-            m_Script.point = InFront(0.4f, -0.1f);
-            yield return WaitForState(SessionState.ModeSelect, 6f);
+            float idleAt = Time.unscaledTime;
+            yield return WaitForState(SessionState.ModeSelect, m_Config.endCooldownSeconds + 6f);
+            float waited = Time.unscaledTime - idleAt;
+            Check("손을 든 채로 다시 시작", m_Session.State == SessionState.ModeSelect && waited <= m_Config.endCooldownSeconds + 2f, waited.ToString("0.0") + "초");
             if (m_Session.State != SessionState.ModeSelect)
                 yield break;
             yield return new WaitForSeconds(1.2f);
@@ -210,6 +237,27 @@ namespace Constellation
             yield return WaitForState(SessionState.RealTrace, 6f);
             m_Script.pitch = 20f;
             yield return new WaitForSeconds(1.2f);
+            // 두 개를 이은 뒤 왼손 주먹을 쥐고 있으면 별자리 고르기로 돌아간다. 확인한 뒤 다시 골라 처음부터 잇는다.
+            for (int k = 0; k < 2 && m_Session.State == SessionState.RealTrace; k++)
+            {
+                int next = m_Stars.PreferredIndex;
+                if (next >= 0 && next < m_Stars.Count)
+                    yield return PinchAt(m_Stars.GetWorldPosition(next));
+            }
+            m_Script.leftFist = true;
+            yield return new WaitForSeconds(0.6f);
+            yield return Shot("11a_fist_back");
+            yield return new WaitForSeconds(m_Config.backHoldSeconds);
+            Check("왼손 주먹 쥐고 있기 = 돌아가기", m_Session.State == SessionState.RealSelect, m_Session.State.ToString());
+            m_Script.leftFist = false;
+            if (m_Session.State == SessionState.RealSelect)
+            {
+                yield return new WaitForSeconds(1.2f);
+                yield return PinchAt(m_Session.choiceSelector.GetOrbPosition(0));
+                yield return WaitForState(SessionState.RealTrace, 6f);
+                yield return new WaitForSeconds(1.2f);
+            }
+
             float until = Time.unscaledTime + 40f;
             int traced = 0;
             while (m_Session.State == SessionState.RealTrace && Time.unscaledTime < until)
@@ -239,6 +287,15 @@ namespace Constellation
                 yield return new WaitForSeconds(2.5f);
                 yield return Shot("13_real_end");
             }
+        }
+
+        // 촬영하면서 동작을 함께 확인한다. 결과는 콘솔에 '[검증]'으로 남는다.
+        static void Check(string what, bool ok, string detail)
+        {
+            if (ok)
+                Debug.Log("[Constellation][검증] 통과: " + what + " (" + detail + ")");
+            else
+                Debug.LogWarning("[Constellation][검증] 실패: " + what + " (" + detail + ")");
         }
 
         // 아이콘을 고르는 화면을 찍을 때의 고개 각도. 아이콘이 시선 아래에 있어 내려다보지 않으면 화면 아래로 잘린다.

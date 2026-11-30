@@ -73,6 +73,9 @@ namespace Constellation
         bool m_DidDrag;
         bool m_ShowedUndoDemo;
         float m_UndoDemoUntil;
+        // 왼손 주먹(돌아가기) 시범을 이번 체험에서 보여 줬는지, 언제까지 보여 줄지
+        bool m_ShowedBackDemo;
+        float m_BackDemoUntil;
         float m_ChoiceShownTime;
         int m_RedoCount;
         bool m_CardQrShown;
@@ -122,7 +125,6 @@ namespace Constellation
         float m_HandHoldSeconds;
         float m_KeywordChosenTime = -1f;
         float m_IdleReadyTime;
-        bool m_SawNoHandsSinceEnd = true;
         bool m_Started;
 
         float Now { get { return Time.unscaledTime; } }
@@ -144,6 +146,7 @@ namespace Constellation
             confirmButton.Pressed += OnConfirmPressed;
             redoButton.Pressed += OnRedoPressed;
             gestures.ClearRequested += OnClearRequested;
+            gestures.BackRequested += OnBackRequested;
             if (skyAscend != null)
                 skyAscend.Arrived += OnAscendArrived;
             if (choiceSelector != null)
@@ -185,6 +188,7 @@ namespace Constellation
                 gestures.HandsTogether -= OnHandsTogether;
                 gestures.UndoRequested -= OnUndoRequested;
                 gestures.ClearRequested -= OnClearRequested;
+                gestures.BackRequested -= OnBackRequested;
             }
             if (skyAscend != null)
                 skyAscend.Arrived -= OnAscendArrived;
@@ -420,7 +424,6 @@ namespace Constellation
                         skyAscend.Stop();
                     // 체험이 끝났다. 같은 사람이 손을 든 채로 곧바로 다시 시작되지 않게 잠시 쉰다.
                     m_IdleReadyTime = Now + config.endCooldownSeconds;
-                    m_SawNoHandsSinceEnd = false;
                     break;
             }
         }
@@ -436,6 +439,7 @@ namespace Constellation
             UpdatePresence();
             UpdateControllers();
             UpdateGuidance();
+            gestures.BackEnabled = CanGoBack();
 
             switch (State)
             {
@@ -458,16 +462,13 @@ namespace Constellation
 
         void UpdateIdle()
         {
-            if (!hands.AnyHandTracked)
-                m_SawNoHandsSinceEnd = true;
-
             if (Now < m_IdleReadyTime)
                 return;
             guide.SetHint(m_ControllersHeld && !hands.AnyHandTracked ? config.msgControllers : config.msgIdle);
 
-            // 직전 체험자가 손을 내린 적이 있거나, 충분히 시간이 지났을 때만 새 체험을 받는다.
-            bool ready = m_SawNoHandsSinceEnd || Now > m_IdleReadyTime + config.endCooldownSeconds * 2f;
-            if (ready && hands.AnyHandTracked)
+            // 인사(endCooldownSeconds)가 끝나면 손이 보이는 대로 바로 받는다. 예전에는 손을 한 번 내렸다 올리거나
+            // 10초를 더 기다려야 해서, 손이 보이는데도 "손을 들어 보세요"가 떠 있고 바로 시작되지 않았다.
+            if (hands.AnyHandTracked)
                 Go(SessionState.HandCheck);
         }
 
@@ -542,6 +543,21 @@ namespace Constellation
                 gestureGuide.ShowLeftTap(m_AnchorPosition + m_AnchorRotation * new Vector3(-0.2f, -0.18f, config.ActiveStarZone.distance * 0.8f));
                 return;
             }
+            if (config.undoGesture == UndoGestureType.Fist)
+            {
+                // 주먹 시범: 별 두 개를 처음 이으면 오른손 주먹(지우기), 세 개를 처음 이으면 왼손 주먹(돌아가기).
+                // 시범 손은 방금 이은 별 옆(보고 있는 곳)에 둔다. 낮은 곳에 두면 별을 올려다보는 동안 시야 밖이다.
+                if (Now < m_UndoDemoUntil)
+                {
+                    gestureGuide.ShowFistUndo(NearLastStar(0.07f));
+                    return;
+                }
+                if (Now < m_BackDemoUntil)
+                {
+                    gestureGuide.ShowFistBack(NearLastStar(-0.07f));
+                    return;
+                }
+            }
 
             if (m_StarCount == 0)
             {
@@ -595,6 +611,15 @@ namespace Constellation
                 return;
             }
             gestureGuide.Hide();
+        }
+
+        // 마지막으로 이은 별에서 옆으로 side(m, 오른쪽 +)만큼, 조금 위·체험자 쪽(손과 이름표가 아래의 안내 자막과 겹치지 않게). 별이 없으면 정면 별 구역.
+        Vector3 NearLastStar(float side)
+        {
+            IList<int> selected = drawer.SelectedIndices;
+            Vector3 star = selected.Count > 0 ? starField.GetWorldPosition(selected[selected.Count - 1]) : ZonePoint(config.ActiveStarZone.elevationMin + 8f);
+            Vector3 toHead = (head.position - star).normalized;
+            return star + m_AnchorRotation * Vector3.right * side + Vector3.up * 0.05f + toHead * 0.04f;
         }
 
         // from 별에서 가장 가까운, 아직 잇지 않은 별. from이 없으면 정면 아래쪽 별.
@@ -706,6 +731,12 @@ namespace Constellation
                 return;
             }
 
+            // 왼손 주먹을 쥐고 있으면 '다시 만들기'와 같다는 것을 알려 준다.
+            if (gestures.BackHoldProgress > 0.2f)
+                guide.SetAlert(config.msgBackHolding);
+            else
+                guide.ClearAlert();
+
             // 고르지 않고 있으면 '남기기'를 집는 시범을 보여 준다.
             if (config.enableGestureGuide && hands.AnyHandTracked && Now - m_ChoiceShownTime >= 6f && Now - m_LastActivityTime >= 4f)
                 gestureGuide.ShowPinch(confirmButton.Position);
@@ -736,7 +767,7 @@ namespace Constellation
 
         bool CanRedo
         {
-            get { return m_RedoCount < config.maxRedoCount; }
+            get { return config.maxRedoCount <= 0 || m_RedoCount < config.maxRedoCount; }
         }
 
         void ShowChoice()
@@ -796,24 +827,83 @@ namespace Constellation
             }
             if (State != SessionState.Result || !m_ChoiceShown || !CanRedo)
                 return;
-            m_LastActivityTime = Now;
             m_RedoCount++;
-            audioManager.PlayUndo();
+            // 이번 결과는 서버에 올리지 않고 버린다. 별자리 종류부터 다시 고른다.
+            ReturnToKeywordSelect();
+        }
 
-            // 이번 결과는 서버에 올리지 않고 버린다. 같은 키워드로 새 별을 뿌려 다시 잇는다.
+        // 만들던 별자리(별, 선, 결과)를 버리고 별자리 종류 고르기로 돌아간다. 다시 만들기와 왼손 주먹(돌아가기)이 쓴다.
+        void ReturnToKeywordSelect()
+        {
+            m_LastActivityTime = Now;
+            audioManager.PlayUndo();
             narration.Stop();
             aiClient.Cancel();
             resultView.Hide();
             completionEffect.Stop();
             drawer.Clear();
+            starField.Clear();
+            keywordSky.Hide();
             ReleaseCapture();
+            m_Keyword = null;
             m_ResultName = null;
             m_ResultStory = null;
             m_Shape = null;
             m_StarCount = 0;
-            starField.Spawn(m_AnchorPosition, m_AnchorRotation);
             guide.ClearAlert();
-            Go(SessionState.Drawing);
+            Go(SessionState.KeywordSelect);
+        }
+
+        // ================================================================ 돌아가기(왼손 주먹)
+
+        // 지금 단계에서 왼손 주먹으로 돌아갈 곳이 있는지
+        bool CanGoBack()
+        {
+            switch (State)
+            {
+                case SessionState.KeywordSelect:
+                    return m_Keyword == null && UseRealMode;
+                case SessionState.Drawing:
+                    return true;
+                case SessionState.Result:
+                    return m_ChoiceShown;
+                case SessionState.RealSelect:
+                    return m_ChoiceId == null;
+                case SessionState.RealTrace:
+                    return !m_TraceDone;
+                default:
+                    return false;
+            }
+        }
+
+        void OnBackRequested()
+        {
+            if (!CanGoBack())
+                return;
+            if (config.logStateChanges)
+                Debug.Log("[Constellation] 왼손 주먹: " + State + "에서 돌아갑니다");
+            switch (State)
+            {
+                case SessionState.KeywordSelect:
+                case SessionState.RealSelect:
+                    m_LastActivityTime = Now;
+                    audioManager.PlayUndo();
+                    Go(SessionState.ModeSelect);
+                    break;
+                case SessionState.Drawing:
+                case SessionState.Result:
+                    ReturnToKeywordSelect();
+                    break;
+                case SessionState.RealTrace:
+                    m_LastActivityTime = Now;
+                    audioManager.PlayUndo();
+                    drawer.Clear();
+                    starField.Clear();
+                    if (realFigures != null)
+                        realFigures.SetFoundLevel(1f);
+                    Go(SessionState.RealSelect);
+                    break;
+            }
         }
 
         void UpdateCard()
@@ -1493,7 +1583,6 @@ namespace Constellation
             Go(SessionState.Idle);
             // 떠난 사람의 체험이므로 인사 대신 바로 다음 사람을 받는다.
             m_IdleReadyTime = 0f;
-            m_SawNoHandsSinceEnd = true;
         }
 
         // 다른 게임을 하던 컨트롤러를 든 채로 들어오면 손 추적이 켜지지 않는다. 그때는 내려놓으라고 알린다.
@@ -1523,7 +1612,12 @@ namespace Constellation
 
         void UpdateStickyAlert(float idleTimeout)
         {
-            if (m_NoHandSeconds >= config.handLostGuideDelay)
+            // 주먹을 쥐고 있는 동안: 계속 쥐면 무슨 일이 일어나는지 알려 준다(실수로 쥐었으면 펴면 된다).
+            if (gestures.BackHoldProgress > 0.2f)
+                guide.SetAlert(config.msgBackHolding);
+            else if (gestures.ClearHoldProgress > 0.25f && drawer.Count > 0)
+                guide.SetAlert(config.msgClearHolding);
+            else if (m_NoHandSeconds >= config.handLostGuideDelay)
                 guide.SetAlert(m_ControllersHeld ? config.msgControllers : config.msgHandLost);
             else if (Now - m_LastActivityTime >= idleTimeout - config.idleWarningLeadSeconds)
                 guide.SetAlert(config.msgIdleWarning);
@@ -1579,6 +1673,14 @@ namespace Constellation
                 m_ShowedUndoDemo = true;
                 m_UndoDemoUntil = Now + config.alertSeconds + 0.5f;
             }
+            // 세 개째에는 왼손 주먹으로 종류를 다시 고를 수 있다는 것을 한 번 알려 준다.
+            bool showBack = count == 3 && !m_ShowedBackDemo && config.undoGesture == UndoGestureType.Fist;
+            if (showBack)
+            {
+                m_ShowedBackDemo = true;
+                // 지우기 시범이 아직 나오는 중이면 그 뒤에 이어서 보여 준다.
+                m_BackDemoUntil = Mathf.Max(Now, m_UndoDemoUntil) + config.alertSeconds + 0.5f;
+            }
             m_StarCount = count;
             m_LastActivityTime = Now;
             m_LastStarTime = Now;
@@ -1586,6 +1688,8 @@ namespace Constellation
             guide.SetHint(count >= config.minStars ? FinishHint() : DrawingHint());
             if (count == 2)
                 guide.FlashAlert(UndoHint(), config.alertSeconds + 1f);
+            else if (showBack)
+                guide.FlashAlert(config.msgBackHint, config.alertSeconds + 1f);
             if (count <= 1)
                 audioManager.PlayStarGrab(count);
             else
@@ -1627,7 +1731,12 @@ namespace Constellation
 
         string DrawingHint()
         {
-            return config.undoGesture == UndoGestureType.LeftPinch ? config.msgDrawingHintRightHand : config.msgDrawingHint;
+            switch (config.undoGesture)
+            {
+                case UndoGestureType.LeftPinch: return config.msgDrawingHintRightHand;
+                case UndoGestureType.Fist: return config.msgDrawingHintAnyHand;
+                default: return config.msgDrawingHint;
+            }
         }
 
         void OnHandsTogether()
@@ -1680,6 +1789,7 @@ namespace Constellation
             {
                 case UndoGestureType.MiddlePinch: return config.msgUndoHintMiddlePinch;
                 case UndoGestureType.LeftPinch: return config.msgUndoHintLeftPinch;
+                case UndoGestureType.Fist: return config.msgUndoHintFist;
                 default: return config.msgUndoHintSwipe;
             }
         }
@@ -1762,6 +1872,8 @@ namespace Constellation
             m_DidDrag = false;
             m_ShowedUndoDemo = false;
             m_UndoDemoUntil = 0f;
+            m_ShowedBackDemo = false;
+            m_BackDemoUntil = 0f;
             completionEffect.Stop();
             drawer.Clear();
             starField.Clear();

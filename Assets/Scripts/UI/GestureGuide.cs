@@ -8,6 +8,7 @@ namespace Constellation
     ///  - 핀치: 목표(키워드 아이콘이나 별) 앞에서 엄지와 검지를 맞댔다 뗀다.
     ///  - 끌어서 잇기: 별을 집은 채 다음 별까지 옮겨 가서 놓는다.
     ///  - 왼손 취소: 왼손으로 살짝 집었다 놓는다.
+    ///  - 주먹: 오른손 주먹을 쥐었다 편다(지우기), 왼손 주먹을 쥐고 있다(돌아가기).
     ///  - 양손 모으기: 소원을 빌듯이 손바닥을 마주 보게 세운 두 손이 가운데로 모인다.
     /// 언제 보여 줄지는 SessionController가 정한다(한동안 입력이 없을 때).
     /// </summary>
@@ -19,7 +20,9 @@ namespace Constellation
             Pinch,
             Drag,
             LeftTap,
-            HandsTogether
+            HandsTogether,
+            FistUndo,
+            FistBack
         }
 
         Transform m_Head;
@@ -36,6 +39,7 @@ namespace Constellation
         const float k_TogetherCycle = 2.4f;
         const float k_DragCycle = 2.8f;
         const float k_TapCycle = 1.4f;
+        const float k_FistCycle = 2.2f;
 
         public bool IsShowing { get { return m_Demo != Demo.None; } }
 
@@ -63,6 +67,8 @@ namespace Constellation
                 case Demo.Drag: return m_Config.msgLabelDrag;
                 case Demo.LeftTap: return m_Config.msgLabelLeftTap;
                 case Demo.HandsTogether: return m_Config.msgLabelHandsTogether;
+                case Demo.FistUndo: return m_Config.msgLabelFistUndo;
+                case Demo.FistBack: return m_Config.msgLabelFistBack;
                 default: return string.Empty;
             }
         }
@@ -92,6 +98,24 @@ namespace Constellation
             if (m_Demo != Demo.LeftTap)
                 m_Time = 0f;
             m_Demo = Demo.LeftTap;
+            m_Target = point;
+        }
+
+        /// <summary>오른손 주먹을 쥐었다 펴는 시범(마지막 별 지우기)을 되풀이한다.</summary>
+        public void ShowFistUndo(Vector3 point)
+        {
+            if (m_Demo != Demo.FistUndo)
+                m_Time = 0f;
+            m_Demo = Demo.FistUndo;
+            m_Target = point;
+        }
+
+        /// <summary>왼손 주먹을 쥐고 잠시 있는 시범(이전 단계로 돌아가기)을 되풀이한다.</summary>
+        public void ShowFistBack(Vector3 point)
+        {
+            if (m_Demo != Demo.FistBack)
+                m_Time = 0f;
+            m_Demo = Demo.FistBack;
             m_Target = point;
         }
 
@@ -152,6 +176,16 @@ namespace Constellation
                 Vector3 point = Vector3.Lerp(m_Target, m_DragTo, move) - forward * (0.05f * (1f - approach));
                 HandPose.Fill(m_Right, point, right, Vector3.up, forward, pinch, false);
                 m_Left.ClearTracking();
+            }
+            else if (m_Demo == Demo.FistUndo || m_Demo == Demo.FistBack)
+            {
+                float t = (m_Time % k_FistCycle) / k_FistCycle;
+                // 편 손 → 쥔다 → 쥔 채로 머문다(돌아가기는 더 오래) → 편다
+                float holdEnd = m_Demo == Demo.FistBack ? 0.8f : 0.55f;
+                float curl = Mathf.SmoothStep(0f, 1f, Mathf.Clamp01((t - 0.15f) / 0.12f)) * (1f - Mathf.SmoothStep(0f, 1f, Mathf.Clamp01((t - holdEnd) / 0.12f)));
+                bool leftHand = m_Demo == Demo.FistBack;
+                HandPose.FillFist(leftHand ? m_Left : m_Right, m_Target, right, Vector3.up, forward, curl, leftHand);
+                (leftHand ? m_Right : m_Left).ClearTracking();
             }
             else if (m_Demo == Demo.LeftTap)
             {

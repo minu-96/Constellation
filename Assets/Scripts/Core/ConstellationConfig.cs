@@ -24,7 +24,9 @@ namespace Constellation
         /// <summary>엄지와 중지를 맞대기</summary>
         MiddlePinch,
         /// <summary>오른손으로 잇고 왼손으로 취소. 왼손 핀치를 짧게 하면 마지막 선, 길게 쥐면 전부 지운다</summary>
-        LeftPinch
+        LeftPinch,
+        /// <summary>양손으로 잇는다. 오른손 주먹을 쥐었다 펴면 마지막 별, 계속 쥐고 있으면 전부 지운다. 왼손 주먹을 쥐고 있으면 이전 단계로 돌아간다</summary>
+        Fist
     }
 
     /// <summary>품질 단계. 기기에서 프레임이 떨어지면 낮춘다.</summary>
@@ -117,7 +119,7 @@ namespace Constellation
         // 덮어쓴 뒤에는 판 번호를 올려 두므로, 그다음에 인스펙터에서 고친 값은 그대로 유지된다.
         // 기본값을 또 바꾸면 CurrentDefaultsVersion을 올리고 아래에 단계를 하나 더한다.
 
-        public const int CurrentDefaultsVersion = 5;
+        public const int CurrentDefaultsVersion = 6;
 
         [Header("기본값 판 (손대지 않는다)")]
         [Tooltip("코드가 기본값을 바꾼 항목을 에셋에 반영했는지 기억하는 번호. 직접 고치지 않는다")]
@@ -176,6 +178,16 @@ namespace Constellation
                 msgRealQuestion = k_RealQuestionV5;
             }
 
+            if (defaultsVersion < 6)
+            {
+                // 6판: 현장 테스트. 양손으로 잇고 주먹으로 지우기·돌아가기, 다시 만들기 횟수 제한 없음
+                undoGesture = UndoGestureType.Fist;
+                clearHoldSeconds = 1.5f;
+                maxRedoCount = 0;
+                msgChoiceHint = k_ChoiceHintV6;
+                endCooldownSeconds = 2.5f;
+            }
+
             defaultsVersion = CurrentDefaultsVersion;
             Debug.Log("[Constellation] 설정 기본값을 " + from + "판에서 " + CurrentDefaultsVersion + "판으로 갱신했습니다.");
             return true;
@@ -228,8 +240,8 @@ namespace Constellation
         public bool showQrInHeadset = false;
         [Tooltip("결과 화면에서 '남기기/다시 만들기'를 고르게 한다. 다시 만들면 서버(카드·모두의 하늘)에 올리지 않는다")]
         public bool enableRedoChoice = true;
-        [Tooltip("한 체험에서 다시 만들 수 있는 횟수. 넘으면 '남기기'만 보인다")]
-        public int maxRedoCount = 2;
+        [Tooltip("한 체험에서 다시 만들 수 있는 횟수. 넘으면 '남기기'만 보인다. 0이면 제한 없이 다시 만들 수 있다")]
+        public int maxRedoCount = 0;
         [Tooltip("고르지 않고 이 시간(초)이 지나면 '남기기'로 처리한다")]
         public float choiceTimeoutSeconds = 20f;
         [Tooltip("낭독이 끝나기를 기다리는 최대 시간(초). 넘으면 낭독 중이어도 고르기 버튼을 띄운다")]
@@ -354,9 +366,13 @@ namespace Constellation
         public float handsTogetherHoldSeconds = 0.7f;
 
         [Header("되돌리기 제스처 (기기 테스트 후 조정)")]
-        public UndoGestureType undoGesture = UndoGestureType.LeftPinch;
-        [Tooltip("LeftPinch일 때 왼손 핀치를 이 시간(초) 넘게 쥐고 있으면 이은 선을 모두 지운다")]
-        public float clearHoldSeconds = 1.2f;
+        public UndoGestureType undoGesture = UndoGestureType.Fist;
+        [Tooltip("LeftPinch: 왼손 핀치를, Fist: 오른손 주먹을 이 시간(초) 넘게 쥐고 있으면 이은 선을 모두 지운다")]
+        public float clearHoldSeconds = 1.5f;
+        [Tooltip("Fist: 오른손 주먹을 이 시간(초) 넘게 쥐었다 펴야 마지막 별을 지운다(손을 움직이다 잠깐 쥐어지는 것과 구분)")]
+        public float fistUndoMinSeconds = 0.25f;
+        [Tooltip("Fist: 왼손 주먹을 이 시간(초) 쥐고 있으면 이전 단계로 돌아간다(별 잇기 → 종류 고르기 등)")]
+        public float backHoldSeconds = 1.0f;
         [Tooltip("손바닥 쓸기로 인정하는 최소 속도(m/s)")]
         public float undoSwipeSpeed = 1.0f;
         [Tooltip("손바닥 쓸기로 인정하는 최소 이동 거리(m)")]
@@ -389,8 +405,8 @@ namespace Constellation
         public float cardSeconds = 18f;
         [Tooltip("카드 업로드를 기다리는 최대 시간(초)")]
         public float cardUploadTimeoutSeconds = 8f;
-        [Tooltip("체험이 끝난 뒤 다음 체험을 받기까지 쉬는 시간(초)")]
-        public float endCooldownSeconds = 5f;
+        [Tooltip("체험이 끝난 뒤 인사('함께해 주셔서 고마워요')를 보여 주는 시간(초). 이 뒤로는 손이 보이면 바로 다음 체험을 시작한다")]
+        public float endCooldownSeconds = 2.5f;
         [Tooltip("일시 안내(별 부족, 별 초과 등)를 보여 주는 시간(초)")]
         public float alertSeconds = 3f;
 
@@ -569,10 +585,17 @@ namespace Constellation
         public string msgUndoHintMiddlePinch = "엄지와 중지를 맞대면 마지막 별을 지워요";
         public string msgUndoHintLeftPinch = "왼손으로 살짝 집으면 마지막 선이, 길게 쥐면 전부 지워져요";
         public string msgDrawingHintRightHand = "오른손 엄지와 검지로 별을 집어 이어 보세요";
+        public string msgDrawingHintAnyHand = "어느 손으로든 엄지와 검지로 별을 하나씩 집어 이어 보세요";
+        public string msgUndoHintFist = "오른손 주먹을 쥐었다 펴면 마지막 별이, 계속 쥐고 있으면 전부 지워져요";
+        public string msgBackHint = "왼손 주먹을 잠시 쥐고 있으면 별자리 종류를 다시 고를 수 있어요";
+        public string msgClearHolding = "계속 쥐고 있으면 모두 지워져요";
+        public string msgBackHolding = "계속 쥐고 있으면 이전으로 돌아가요";
         public string msgCleared = "처음부터 다시 이어 보세요";
         public string msgDragHint = "집은 채로 다음 별까지 끌어서 놓아도 이어져요";
         public string msgFinishGuide = "아래의 '완성' 별을 집으면 별자리가 완성돼요";
-        public string msgChoiceHint = "마음에 들면 '남기기', 아니면 '다시 만들기'를 집어 보세요";
+        public string msgChoiceHint = k_ChoiceHintV6;
+        // '다시 만들기'는 별자리 종류 고르기부터 다시 시작한다.
+        const string k_ChoiceHintV6 = "마음에 들면 '남기기', 종류부터 다시 고르려면 '다시 만들기'를 집어 보세요";
         public string msgChoiceHintConfirmOnly = "'남기기'를 집으면 별자리 카드가 만들어져요";
         public string msgConfirmLabel = "남기기";
         public string msgRedoLabel = "다시 만들기";
@@ -603,6 +626,8 @@ namespace Constellation
         public string msgLabelPinch = "집기";
         public string msgLabelDrag = "끌어서 잇기";
         public string msgLabelLeftTap = "왼손으로 살짝 집기";
+        public string msgLabelFistUndo = "오른손 주먹: 지우기";
+        public string msgLabelFistBack = "왼손 주먹: 돌아가기";
         public string msgLabelHandsTogether = "두 손 모으기";
         public string msgVoiceKeyword = "엄지와 검지로 마음에 드는 것을 하나 집어 보세요";
         public string msgVoiceFirstStar = "엄지와 검지로 별을 집어 보세요";

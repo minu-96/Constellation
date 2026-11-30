@@ -63,8 +63,42 @@ namespace Constellation
             state.isPinching = pinch > 0.9f;
             state.isMiddlePinching = false;
             state.isOpen = pinch < 0.5f;
+            state.isFist = false;
             state.wrist = state.joints[k_Wrist];
             state.palm = state.joints[k_Palm];
+            state.thumbTip = state.joints[k_ThumbTip];
+            state.indexTip = state.joints[k_IndexTip];
+            state.middleTip = state.joints[k_MiddleTip];
+            state.pinchPoint = (state.thumbTip + state.indexTip) * 0.5f;
+        }
+
+        // 손가락마다 (뿌리 proximal, 끝 tip) 관절 번호: 검지, 중지, 약지, 새끼
+        static readonly int[] k_FingerProximal = { 7, 12, 17, 22 };
+
+        /// <summary>
+        /// 주먹 쥔 손. curl이 0이면 편 손, 1이면 네 손가락을 손바닥까지 말고 엄지를 검지 위에 얹은 손.
+        /// point는 편 손일 때의 엄지·검지 끝 가운데(Fill과 같은 자리)라서 손이 제자리에서 쥐어진다.
+        /// </summary>
+        public static void FillFist(HandState state, Vector3 point, Vector3 right, Vector3 up, Vector3 forward, float curl, bool leftHand)
+        {
+            Fill(state, point, right, up, forward, 0f, leftHand);
+            curl = Mathf.Clamp01(curl);
+            for (int f = 0; f < k_FingerProximal.Length; f++)
+            {
+                int p = k_FingerProximal[f];
+                Vector3 proximal = state.joints[p];
+                // 마디 셋이 손바닥 쪽(+forward)으로 말려 들어가 끝이 뿌리 가까이에 온다.
+                state.joints[p + 1] = Vector3.Lerp(state.joints[p + 1], proximal + up * 0.028f + forward * 0.012f, curl);
+                state.joints[p + 2] = Vector3.Lerp(state.joints[p + 2], proximal + up * 0.02f + forward * 0.032f, curl);
+                state.joints[p + 3] = Vector3.Lerp(state.joints[p + 3], proximal + up * 0.002f + forward * 0.035f, curl);
+            }
+            // 엄지는 검지 가운데 마디 위로
+            Vector3 thumbTarget = Vector3.Lerp(state.joints[k_ThumbTip], state.joints[k_IndexRoot + 1] + forward * 0.016f, curl);
+            Bend(state, k_ThumbRoot, k_ThumbTip, thumbTarget, forward);
+
+            state.isPinching = false;
+            state.isOpen = curl < 0.5f;
+            state.isFist = curl > 0.8f;
             state.thumbTip = state.joints[k_ThumbTip];
             state.indexTip = state.joints[k_IndexTip];
             state.middleTip = state.joints[k_MiddleTip];

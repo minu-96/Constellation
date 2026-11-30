@@ -27,6 +27,8 @@ namespace Constellation
         public bool isMiddlePinching;
         /// <summary>손가락 네 개 중 세 개 이상을 편 상태</summary>
         public bool isOpen;
+        /// <summary>주먹을 쥔 상태(검지·중지·약지를 손바닥까지 굽힘). 주먹일 때는 핀치로 치지 않는다.</summary>
+        public bool isFist;
         public Vector3 thumbTip;
         public Vector3 indexTip;
         public Vector3 middleTip;
@@ -48,6 +50,7 @@ namespace Constellation
             isPinching = false;
             isMiddlePinching = false;
             isOpen = false;
+            isFist = false;
             hadPalm = false;
             palmVelocity = Vector3.zero;
             for (int i = 0; i < JointCount; i++)
@@ -218,6 +221,29 @@ namespace Constellation
             int middle = XRHandJointID.MiddleTip.ToIndex();
             state.middleTip = state.jointValid[middle] ? state.joints[middle] : state.indexTip;
             state.isOpen = CountExtendedFingers(state) >= 3;
+            state.isFist = DetectFist(state, state.isFist);
+        }
+
+        // 주먹: 검지·중지·약지 끝이 손목에서 손가락 뿌리(proximal)와 거의 같은 거리까지 들어왔다.
+        // 핀치는 검지만 반쯤 굽히므로(끝이 뿌리보다 훨씬 멀다) 주먹과 헷갈리지 않는다.
+        // 들어갈 때와 풀릴 때의 기준을 달리 해 경계에서 깜빡이지 않게 한다.
+        static bool DetectFist(HandState state, bool wasFist)
+        {
+            float limit = wasFist ? 1.4f : 1.25f;
+            return IsCurled(state, XRHandJointID.IndexProximal, XRHandJointID.IndexTip, limit)
+                && IsCurled(state, XRHandJointID.MiddleProximal, XRHandJointID.MiddleTip, limit)
+                && IsCurled(state, XRHandJointID.RingProximal, XRHandJointID.RingTip, limit);
+        }
+
+        static bool IsCurled(HandState state, XRHandJointID proximalId, XRHandJointID tipId, float limit)
+        {
+            int p = proximalId.ToIndex();
+            int t = tipId.ToIndex();
+            if (!state.jointValid[p] || !state.jointValid[t])
+                return false;
+            float toProximal = Vector3.Distance(state.wrist, state.joints[p]);
+            float toTip = Vector3.Distance(state.wrist, state.joints[t]);
+            return toProximal > 0.001f && toTip < toProximal * limit;
         }
 
         static int CountExtendedFingers(HandState state)
@@ -285,6 +311,12 @@ namespace Constellation
                 middlePinching = Hysteresis(m_MiddleLatched[(int)side], middleGap) && middleGap < indexGap;
                 if (middlePinching)
                     pinching = false;
+                // 주먹을 쥐는 동안에는 엄지가 검지 옆에 붙어도 별을 잡지 않는다(주먹은 지우기·돌아가기 동작).
+                if (state.isFist)
+                {
+                    pinching = false;
+                    middlePinching = false;
+                }
             }
 
             bool wasPinching = m_PinchLatched[(int)side];
@@ -319,6 +351,7 @@ namespace Constellation
         //   휠: 손까지의 거리            H: 손 숨기기/보이기(기본은 보임)
         //   화살표 키 또는 마우스 가운데 버튼 드래그: 둘러보기(헤드셋이 없을 때만)
         //   Space(누르고 있기) 또는 마우스 오른쪽 클릭: 왼손 꺼짐→떨어짐→모음 순환   Z: 되돌리기(GestureDetector가 처리)
+        //   F(누르고 있기): 오른손 주먹(지우기)   G(누르고 있기): 왼손 주먹(돌아가기)
         bool m_SimHandVisible = true; // 에디터에서는 기본으로 켜 둔다(H로 끄기)
         bool m_SimWarned;
         int m_SimBothMode;
@@ -341,6 +374,10 @@ namespace Constellation
             public int bothMode;
             public float yaw;
             public float pitch;
+            /// <summary>오른손 주먹(지우기)</summary>
+            public bool rightFist;
+            /// <summary>왼손 주먹(돌아가기). 켜면 bothMode가 0이어도 왼손이 보인다.</summary>
+            public bool leftFist;
         }
 
         /// <summary>null이 아니면 대본대로 움직인다.</summary>
@@ -358,8 +395,10 @@ namespace Constellation
                 return true;
             }
 
-            FillSimulatedHand(m_Hands[1], Script.point, Script.pinch, false);
-            if (Script.bothMode == 1)
+            FillSimulatedHand(m_Hands[1], Script.point, Script.pinch, false, Script.rightFist);
+            if (Script.leftFist)
+                FillSimulatedHand(m_Hands[0], Script.point - m_Camera.transform.right * 0.3f, false, true, true);
+            else if (Script.bothMode == 1)
                 FillSimulatedHand(m_Hands[0], Script.point - m_Camera.transform.right * 0.3f, false, true);
             else if (Script.bothMode == 2)
                 FillSimulatedHand(m_Hands[0], Script.point + m_Camera.transform.right * k_SimTogetherOffset, false, true);
@@ -404,9 +443,16 @@ namespace Constellation
             Vector3 point = ray.origin + ray.direction * m_SimDepth;
 
             HandState right = m_Hands[1];
-            FillSimulatedHand(right, point, mouse.leftButton.isPressed, false);
+            // F: 오른손 주먹(짧게 쥐면 마지막 별 지우기, 길게 쥐면 전부 지우기)
+            FillSimulatedHand(right, point, mouse.leftButton.isPressed, false, keyboard.fKey.isPressed);
 
             HandState left = m_Hands[0];
+            // G: 왼손 주먹(쥐고 있으면 돌아가기)
+            if (keyboard.gKey.isPressed)
+            {
+                FillSimulatedHand(left, point - m_Camera.transform.right * 0.3f, false, true, true);
+                return true;
+            }
             // 마우스 오른쪽 클릭(키 입력이 안 먹는 환경용): 끔 → 두 손 떨어뜨림 → 두 손 모음 → 끔 순으로 돈다.
             // 완성 제스처는 한 번 떼었다가 모아야 인식하므로 '떨어뜨림' 단계가 필요하다.
             if (mouse.rightButton.wasPressedThisFrame)
@@ -450,13 +496,17 @@ namespace Constellation
         }
 
         // 마우스 위치에 엄지·검지 끝이 오도록 가짜 손을 만든다. 손 표시를 에디터에서 볼 수 있게 관절을 모두 채운다.
-        void FillSimulatedHand(HandState state, Vector3 point, bool pinching, bool leftHand)
+        void FillSimulatedHand(HandState state, Vector3 point, bool pinching, bool leftHand, bool fist = false)
         {
             Transform cam = m_Camera.transform;
-            HandPose.Fill(state, point, cam.right, cam.up, cam.forward, pinching ? 1f : 0f, leftHand);
-            // 시뮬레이션에서는 핀치 여부를 직접 정한다.
-            state.isPinching = pinching;
-            state.isOpen = !pinching;
+            if (fist)
+                HandPose.FillFist(state, point, cam.right, cam.up, cam.forward, 1f, leftHand);
+            else
+                HandPose.Fill(state, point, cam.right, cam.up, cam.forward, pinching ? 1f : 0f, leftHand);
+            // 시뮬레이션에서는 핀치·주먹 여부를 직접 정한다.
+            state.isPinching = pinching && !fist;
+            state.isOpen = !pinching && !fist;
+            state.isFist = fist;
         }
 #endif
     }
