@@ -121,7 +121,11 @@ Unity 쪽 값은 모두 `Assets/Resources/ConstellationConfig.asset`에 있다(�
 | 하늘 | `skyVignette`, `skyExposure` | 0.35, 1.0 |
 | 하늘 | `enableShootingStars`, `shootingStarInterval` | 켬, 20~45초 |
 | 이야기 | `storyTone` | Folk (다른 선택지: FairyTale, Poetic, Random) |
-| 카드 | `showQrInHeadset`, `cardSeconds` | 끔, 12초 |
+| 마지막 화면 | `showQrInHeadset`, `cardSeconds` | 끔, 18초(하늘에 올리기가 끝난 뒤부터) |
+| 무인 전시 | `enableSkyAscend`, `ascendSeconds`, `ascendWaitMaxSeconds` | 켬, 4초, 9초 |
+| 무인 전시 | `findAddress`, `findAddressSpoken`, `narrateFindAddress` | `constellation-vr.pages.dev`, 읽는 법, 켬 |
+| 무인 전시 | `headsetOffResetSeconds`, `warnControllers` | 10초, 켬 |
+| 자세 | `posture` | Seated(강의실 의자에서 하는 무인 전시 기준) |
 | 모두의 하늘 | `enableSharedSky`, `sharedSkyMaxCount`, `sharedSkyLabelCount` | 켬, 40, 12 |
 | 모두의 하늘 | `sharedSkySize`, `sharedSkyBrightness` | 9°, 0.55 |
 | 키워드별 하늘 | `enableKeywordSky`, `keywordSkyIntensity` | 켬, 1.0 |
@@ -290,18 +294,29 @@ Quest는 화면을 초당 72번 그리므로 표시는 72를 넘지 않는다.
 - [ ] 완성 순간의 종소리와 화음이 겹쳐 시끄럽지 않다.
 - [ ] 전시장 소음 속에서도 들린다.
 
-## 모두의 하늘과 모니터 화면
+## 모두의 하늘과 내 별자리 찾기 (무인 장기 전시)
 
-방문자들이 만든 별자리가 서버에 쌓이고, 앱은 대기 화면으로 돌아올 때마다 목록을 받아 먼 하늘(잡는 별보다 높은 곳과 뒤쪽)에 작게 그린다. 카드에는 "몇 번째 별자리" 번호가 붙는다.
+전시는 강의실에 헤드셋만 두는 무인 장기 전시다. 모니터도 QR 안내판도 없고, 헤드셋에는 다른 게임도 함께 깔린다. 체험자가 앱 목록에서 Constellation을 직접 켠다.
 
+방문자들이 만든 별자리가 서버에 쌓이고, 앱은 대기 화면으로 돌아올 때마다 목록을 받아 먼 하늘에 작게 그린다. 카드에는 "몇 번째 별자리" 번호가 붙는다.
+
+- **하늘에 올리기**: '남기기'를 고르면 이은 별자리가 금빛 그대로 작아지며 모두의 하늘 제자리로 날아간다(4초). 하늘 전체가 돌아 그 자리가 체험자가 바라보던 쪽 높은 하늘에 온다. 다음 체험자는 대기 화면에서 그 별자리를 본다.
+- **마지막 화면**: 그림·번호·이름과 "휴대폰에서 **constellation-vr.pages.dev** 에 들어가 '이름'을 찾아보세요"를 18초 동안 보여 주고 한 번 읽어 준다. 서버에 올라가지 못했으면 "이 하늘에만 남았어요"라고만 알린다.
+- **내 별자리 찾기**: `https://constellation-vr.pages.dev/`(Worker의 `GET /`)에서 이름 일부나 번호로 찾고, 누르면 카드 페이지가 열린다. 검색어가 없으면 최근 30개가 나온다. 보관 목록은 최근 1000개, 카드는 365일 보관한다.
+- **짧은 주소**: `pages/_worker.js`가 Cloudflare Pages 프로젝트 `constellation-vr`로 배포되어 찾기 페이지와 카드 페이지만 Worker로 넘긴다. 배포는 저장소 최상위에서 `npx wrangler pages project create constellation-vr --production-branch main`(처음 한 번), `npx wrangler pages deploy pages --project-name constellation-vr --branch main`. 이름을 바꾸면 Config의 `findAddress`, `findAddressSpoken`도 바꾼다.
+- **헤드셋을 벗으면**: 10초가 지나면(또는 앱이 그만큼 멈췄다 돌아오면) 진행 중인 체험을 버리고 대기 화면으로 돌아간다.
+- **컨트롤러를 들고 있으면**: 손 대신 컨트롤러가 잡히면 "컨트롤러를 내려놓고 두 손을 눈앞으로 들어 보세요"를 띄운다. Quest 설정의 손 추적 자동 전환이 켜져 있어야 한다.
+- **앱 아이콘**: `Assets/Art/AppIcon.png`(브로셔에서 자른 그림). 프로젝트를 열면 설정 메뉴가 기본 아이콘으로 넣는다(이미 아이콘이 있으면 그대로 둔다).
 - 중계 서버에 KV가 연결되어 있어야 한다([worker/README.md](../worker/README.md)). 서버가 없으면 이번 실행에서 만든 별자리만 하늘에 남는다.
-- **모니터**: 전시장 모니터의 브라우저에서 `https://<Worker 주소>/wall`을 전체 화면으로 띄운다. 최근 24개가 보이고 15초마다 새로 고친다.
-- **QR은 모니터에 뜬다**: 가장 최근 3개의 별자리 옆에 카드로 가는 QR이 붙는다. 체험을 마친 사람이 헤드셋을 벗고 모니터에서 자기 별자리(번호로 찾는다)의 QR을 찍는다. 헤드셋 안에는 QR을 띄우지 않는다(`showQrInHeadset`으로 켤 수 있다). Quest 캐스트 화면과 나란히 두거나 번갈아 띄운다.
+- `/wall`(모니터용 페이지)은 그대로 남아 있지만 이번 전시에서는 쓰지 않는다.
 - 전시 전에 시험으로 만든 별자리를 지우려면 KV에서 `sky:index` 키를 지운다(명령은 worker/README.md).
 
 ## 전시 당일 확인
 
 - [ ] 전시장 와이파이로 AI 결과가 10초 안에 오는지 확인한다. 안 되면 휴대폰 핫스팟으로 바꾼다.
 - [ ] 와이파이를 끄고도 폴백 이야기로 끝까지 가는지 확인한다.
-- [ ] Quest 캐스트로 모니터에 화면을 띄운다(F-13). QR은 이 모니터에서 찍는다.
+- [ ] 휴대폰으로 `constellation-vr.pages.dev`에 들어가 방금 만든 별자리를 이름으로 찾고 카드가 열리는지 확인한다.
+- [ ] 체험 중에 헤드셋을 벗고 10초 뒤 다시 쓰면 대기 화면부터 시작한다.
+- [ ] 컨트롤러를 든 채로 앱을 켜면 내려놓으라는 안내가 나온다.
+- [ ] 앱 목록에서 Constellation 아이콘이 보인다.
 - [ ] 전시장 조명에서 손 추적이 되는지 확인한다.

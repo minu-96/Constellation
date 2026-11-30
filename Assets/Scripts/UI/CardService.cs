@@ -8,10 +8,11 @@ using UnityEngine.Networking;
 namespace Constellation
 {
     /// <summary>
-    /// 결과 카드(F-12). 이름·이야기·별자리 이미지를 중계 서버에 올리고, 헤드셋 안에는 카드 미리보기와 번호를 보여 준다.
-    /// QR은 기본적으로 전시장 모니터 페이지(/wall)에 뜬다. 휴대폰으로 찍으면 서버가 카드 페이지를 보여 준다.
-    /// (설정의 showQrInHeadset을 켜면 헤드셋 안에도 QR을 띄운다.)
-    /// 업로드에 실패하면 HasFailed가 true가 되고, SessionController가 카드 없이 끝낸다.
+    /// 결과 카드(F-12). 이름·이야기·별자리 이미지를 중계 서버에 올리고, 헤드셋 안에는 마지막 화면(그림·번호·이름)을 보여 준다.
+    /// 무인 전시라 QR을 찍어 줄 화면이 없다. 대신 '내 별자리 찾기' 주소(config.findAddress)와 별자리 이름을 알려 주고,
+    /// 체험자는 나중에 휴대폰으로 그 주소에서 이름을 찾아 카드를 연다.
+    /// (설정의 showQrInHeadset을 켜면 예전처럼 헤드셋 안에 QR을 띄운다.)
+    /// 업로드에 실패하면 HasFailed가 true가 된다. 하늘에 올리기를 쓰면 마지막 화면은 그대로 띄우고 '이 하늘에만 남았다'고 알린다.
     /// </summary>
     public class CardService : MonoBehaviour
     {
@@ -57,12 +58,15 @@ namespace Constellation
         TextMeshPro m_Number;
         bool m_Visible;
         float m_Appear;
+        string m_ShownName = string.Empty;
 
         const float k_PanelWidth = 1.25f;
         const float k_PanelHeight = 0.72f;
 
         public bool IsReady { get { return m_State == UploadState.Ready; } }
         public bool HasFailed { get { return m_State == UploadState.Failed; } }
+        /// <summary>업로드가 끝났다(성공이든 실패든).</summary>
+        public bool IsSettled { get { return m_State == UploadState.Ready || m_State == UploadState.Failed; } }
         public string CardUrl { get { return m_CardUrl; } }
         /// <summary>서버가 매긴 "몇 번째 별자리" 번호. 아직 모르거나 받지 못했으면 0.</summary>
         public int CardNumber { get; private set; }
@@ -75,7 +79,7 @@ namespace Constellation
         }
 
         // QR을 띄울 때: 왼쪽에 별자리 그림·이름·이야기, 오른쪽에 QR과 안내
-        // QR을 띄우지 않을 때(기본): 가운데에 그림·이름·이야기, 맨 아래에 안내. QR은 모니터 페이지에서 찍는다.
+        // QR을 띄우지 않을 때(기본): 가운데에 그림·번호·이름, 그 아래에 '내 별자리 찾기' 주소 안내. 이야기는 결과 화면에서 이미 읽었다.
         void BuildPanel()
         {
             m_Root = new GameObject("Card Panel").transform;
@@ -108,8 +112,19 @@ namespace Constellation
             m_Qr.transform.localPosition = new Vector3(rightX, 0.06f, 0f);
             m_Qr.enabled = false;
 
-            m_Caption = TextFactory.Create("Card Caption", m_Root, 0.034f, new Vector2(0.5f, 0.1f), TextAlignmentOptions.Center, m_Config.textColor);
-            m_Caption.transform.localPosition = new Vector3(rightX, withQr ? -0.24f : -0.385f, 0f);
+            if (withQr)
+            {
+                m_Caption = TextFactory.Create("Card Caption", m_Root, 0.034f, new Vector2(0.5f, 0.1f), TextAlignmentOptions.Center, m_Config.textColor);
+                m_Caption.transform.localPosition = new Vector3(rightX, -0.24f, 0f);
+            }
+            else
+            {
+                // 주소를 크게: 휴대폰에 옮겨 칠 수 있게 또박또박 보여 준다.
+                m_Story.gameObject.SetActive(false);
+                m_Caption = TextFactory.Create("Card Caption", m_Root, 0.03f, new Vector2(0.64f, 0.2f), TextAlignmentOptions.Top, m_Config.textColor);
+                TextFactory.EnableAutoSize(m_Caption, 0.02f, 0.03f);
+                m_Caption.transform.localPosition = new Vector3(0f, -0.255f, 0f);
+            }
         }
 
         /// <summary>카드 데이터를 서버에 올리기 시작한다. 결과 화면에 들어갈 때 미리 부른다.</summary>
@@ -222,6 +237,7 @@ namespace Constellation
             m_Image.sharedMaterial.SetTexture(VisualFactory.MainTexId, image);
             m_Image.enabled = image != null;
             m_Name.text = constellationName ?? string.Empty;
+            m_ShownName = constellationName ?? string.Empty;
             m_Story.text = story ?? string.Empty;
             m_Caption.text = string.Empty;
             m_Appear = 0f;
@@ -262,8 +278,22 @@ namespace Constellation
 
             bool ready = m_State == UploadState.Ready;
             m_Qr.enabled = ready && m_Config.showQrInHeadset;
-            m_Caption.text = !ready ? m_Config.msgCardWaiting : m_Config.showQrInHeadset ? m_Config.msgCardReadyWithQr : m_Config.msgCardReady;
+            if (m_Config.showQrInHeadset)
+                m_Caption.text = ready ? m_Config.msgCardReadyWithQr : m_Config.msgCardWaiting;
+            else if (m_State == UploadState.Failed)
+                m_Caption.text = m_Config.msgAscendedOffline;
+            else if (!ready)
+                m_Caption.text = m_Config.msgCardWaiting;
+            else
+                m_Caption.text = FindText(m_Config, m_ShownName);
             m_Number.text = ready && CardNumber > 0 ? string.Format(m_Config.msgCardNumber, CardNumber) : string.Empty;
+        }
+
+        /// <summary>'내 별자리 찾기' 안내 문구. 주소와 별자리 이름(조사 포함)을 채운다.</summary>
+        public static string FindText(ConstellationConfig config, string constellationName)
+        {
+            string name = constellationName ?? string.Empty;
+            return string.Format(config.msgFindCard, config.findAddress, name, KoreanText.ObjectParticle(name));
         }
 
         // JsonUtility는 겹친 배열([[x, y], …])을 만들지 못해서, 모양은 직접 이어 붙인다.

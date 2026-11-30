@@ -108,7 +108,7 @@ namespace Constellation
         // 덮어쓴 뒤에는 판 번호를 올려 두므로, 그다음에 인스펙터에서 고친 값은 그대로 유지된다.
         // 기본값을 또 바꾸면 CurrentDefaultsVersion을 올리고 아래에 단계를 하나 더한다.
 
-        public const int CurrentDefaultsVersion = 2;
+        public const int CurrentDefaultsVersion = 3;
 
         [Header("기본값 판 (손대지 않는다)")]
         [Tooltip("코드가 기본값을 바꾼 항목을 에셋에 반영했는지 기억하는 번호. 직접 고치지 않는다")]
@@ -137,8 +137,17 @@ namespace Constellation
                 msgTooManyStars = "별은 {0}개까지 이을 수 있어요. 소원을 빌듯이 두 손을 모아 완성해 보세요";
             }
 
+            if (defaultsVersion < 3)
+            {
+                // 3판: 무인 장기 전시. 앉아서 하는 배치, 카드 대신 하늘에 올리기와 '내 별자리 찾기' 주소 안내
+                posture = PlayPosture.Seated;
+                cardSeconds = 18f;
+                msgChoiceHintConfirmOnly = "'남기기'를 집으면 별자리가 모두의 하늘에 올라가요";
+                msgCardReady = "휴대폰에서 아래 주소로 들어가 별자리 이름을 찾아보세요";
+            }
+
             defaultsVersion = CurrentDefaultsVersion;
-            Debug.Log("[Constellation] 설정 기본값을 " + from + "판에서 " + CurrentDefaultsVersion + "판으로 갱신했습니다(별 구역, 별 개수, 완성 방법).");
+            Debug.Log("[Constellation] 설정 기본값을 " + from + "판에서 " + CurrentDefaultsVersion + "판으로 갱신했습니다(무인 전시: 앉은 자세, 하늘에 올리기, 내 별자리 찾기).");
             return true;
         }
 
@@ -185,7 +194,7 @@ namespace Constellation
         public bool waterRipplesFollowHands = false;
         [Tooltip("완성 연출에서 별 하나에서 다음 별로 넘어가는 시간(초)")]
         public float completionStepSeconds = 0.18f;
-        [Tooltip("헤드셋 안의 카드 화면에도 QR을 띄운다. 기본은 끔: QR은 모니터 페이지(/wall)에서 찍는다")]
+        [Tooltip("헤드셋 안의 카드 화면에 QR을 띄운다. 기본은 끔: 무인 전시에서는 휴대폰으로 헤드셋 속 QR을 찍을 수 없다")]
         public bool showQrInHeadset = false;
         [Tooltip("결과 화면에서 '남기기/다시 만들기'를 고르게 한다. 다시 만들면 서버(카드·모두의 하늘)에 올리지 않는다")]
         public bool enableRedoChoice = true;
@@ -344,8 +353,8 @@ namespace Constellation
         public float keywordSelectEffectSeconds = 0.9f;
         [Tooltip("결과 화면 유지 시간(초)")]
         public float resultSeconds = 14f;
-        [Tooltip("결과 카드(QR) 화면 유지 시간(초)")]
-        public float cardSeconds = 12f;
+        [Tooltip("마지막 화면(별자리 이름과 '내 별자리 찾기' 주소) 유지 시간(초). 하늘에 올리기가 끝난 뒤부터 센다")]
+        public float cardSeconds = 18f;
         [Tooltip("카드 업로드를 기다리는 최대 시간(초)")]
         public float cardUploadTimeoutSeconds = 8f;
         [Tooltip("체험이 끝난 뒤 다음 체험을 받기까지 쉬는 시간(초)")]
@@ -357,7 +366,7 @@ namespace Constellation
 
         [Header("별 구역 (기기 테스트 후 조정)")]
         [Tooltip("체험 자세. Standing/Seated는 아래 프리셋을, Custom은 customZone을 쓴다")]
-        public PlayPosture posture = PlayPosture.Standing;
+        public PlayPosture posture = PlayPosture.Seated;
         [Tooltip("서서 하는 경우")]
         public StarZonePreset standingZone = new StarZonePreset { elevationMin = 8f, elevationMax = 55f, azimuthHalfRange = 90f, distance = 0.45f };
         [Tooltip("앉아서 하는 경우. 덜 뻗고 덜 올려도 닿게 한다")]
@@ -417,6 +426,26 @@ namespace Constellation
         [Tooltip("카드 미리보기까지의 거리(m)")]
         public float cardDistance = 1.3f;
 
+        // ------------------------------------------------------------------ 무인 전시
+
+        [Header("무인 장기 전시")]
+        [Tooltip("'남기기'를 고르면 별자리가 모두의 하늘 제자리로 날아간다. 끄면 예전처럼 카드 미리보기만 띄운다")]
+        public bool enableSkyAscend = true;
+        [Tooltip("하늘로 날아가는 시간(초)")]
+        public float ascendSeconds = 4f;
+        [Tooltip("번호를 기다리다 이 시간(초)이 지나면 서버 번호 없이 날아간다")]
+        public float ascendWaitMaxSeconds = 9f;
+        [Tooltip("휴대폰으로 들어가는 '내 별자리 찾기' 주소(화면에 보이는 그대로)")]
+        public string findAddress = "constellation-vr.pages.dev";
+        [Tooltip("낭독에서 주소를 읽는 방법")]
+        public string findAddressSpoken = "컨스텔레이션 브이알 점 페이지스 점 데브";
+        [Tooltip("마지막 화면을 낭독한다")]
+        public bool narrateFindAddress = true;
+        [Tooltip("헤드셋을 벗은 채로 이 시간(초)이 지나면 체험을 버리고 대기 화면으로 돌아간다")]
+        public float headsetOffResetSeconds = 10f;
+        [Tooltip("컨트롤러를 든 채로 들어오면 내려놓으라고 안내한다")]
+        public bool warnControllers = true;
+
         // ------------------------------------------------------------------ 문구
 
         [Header("안내 문구 (F-15)")]
@@ -457,6 +486,16 @@ namespace Constellation
         [Tooltip("헤드셋 안에 QR을 띄울 때 쓰는 문구")]
         public string msgCardReadyWithQr = "QR을 찍으면 카드를 받을 수 있어요";
         public string msgGoodbye = "함께해 주셔서 고마워요";
+        public string msgAscending = "별자리를 모두의 하늘에 올리고 있어요";
+        [Tooltip("{0}: 이름, {1}: 이/가")]
+        public string msgAscended = "{0}{1} 모두의 하늘에 남았어요";
+        [Tooltip("서버에 올라가지 못했을 때")]
+        public string msgAscendedOffline = "이번 별자리는 이 하늘에만 남았어요";
+        [Tooltip("{0}: 주소, {1}: 이름, {2}: 을/를")]
+        public string msgFindCard = "휴대폰에서 <b>{0}</b> 에 들어가\n'{1}'{2} 찾아보세요";
+        [Tooltip("마지막 화면 낭독. {0}: 이름, {1}: 이/가, {2}: 주소(읽는 법)")]
+        public string msgFindNarration = "{0}{1} 모두의 하늘에 남았어요. 휴대폰에서 {2}에 들어가, 이름으로 찾아보세요.";
+        public string msgControllers = "컨트롤러를 내려놓고 두 손을 눈앞으로 들어 보세요";
 
         // ------------------------------------------------------------------ 비주얼
 

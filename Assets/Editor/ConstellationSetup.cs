@@ -18,6 +18,7 @@ namespace Constellation.EditorTools
         const string k_ScenePath = "Assets/Scenes/Main.unity";
         const string k_ConfigPath = "Assets/Resources/ConstellationConfig.asset";
         const string k_FallbackPath = "Assets/Data/fallback_stories.json";
+        const string k_IconPath = "Assets/Art/AppIcon.png";
         static readonly string[] k_TextShaders = { "TextMeshPro/Mobile/Distance Field", "TextMeshPro/Distance Field" };
 
         static ConstellationSetup()
@@ -33,6 +34,7 @@ namespace Constellation.EditorTools
             if (File.Exists(k_ScenePath) && File.Exists(k_ConfigPath))
             {
                 EnsureConfig();
+                EnsureAppIcon();
                 return;
             }
             RunSetup(false);
@@ -49,9 +51,27 @@ namespace Constellation.EditorTools
             EnsureConfig();
             bool sceneCreated = EnsureScene();
             EnsureTextShaders();
+            EnsureAppIcon();
             AssetDatabase.SaveAssets();
             if (verbose || sceneCreated)
                 Debug.Log("[Constellation] 설정 완료. 씬: " + k_ScenePath + ", 설정: " + k_ConfigPath);
+        }
+
+        // 앱 목록에서 찾기 쉽게 기본 아이콘을 넣는다(다른 게임과 함께 깔린 공용 헤드셋).
+        // 이미 아이콘을 정해 두었으면 건드리지 않는다.
+        static void EnsureAppIcon()
+        {
+            Texture2D[] current = PlayerSettings.GetIcons(UnityEditor.Build.NamedBuildTarget.Unknown, IconKind.Any);
+            if (current != null && current.Length > 0 && current[0] != null)
+                return;
+            Texture2D icon = AssetDatabase.LoadAssetAtPath<Texture2D>(k_IconPath);
+            if (icon == null)
+                return;
+            PlayerSettings.SetIcons(UnityEditor.Build.NamedBuildTarget.Unknown, new[] { icon }, IconKind.Any);
+            if (PlayerSettings.productName != "Constellation")
+                PlayerSettings.productName = "Constellation";
+            AssetDatabase.SaveAssets();
+            Debug.Log("[Constellation] 앱 아이콘을 넣었습니다: " + k_IconPath);
         }
 
         // 설정 에셋이 없으면 만들고, 폴백 이야기 파일 연결을 확인한다.
