@@ -1,3 +1,4 @@
+using TMPro;
 using UnityEngine;
 
 namespace Constellation
@@ -22,6 +23,8 @@ namespace Constellation
         }
 
         Transform m_Head;
+        ConstellationConfig m_Config;
+        TextMeshPro m_Label;
         HandState m_Right;
         HandState m_Left;
         Demo m_Demo = Demo.None;
@@ -36,11 +39,32 @@ namespace Constellation
 
         public bool IsShowing { get { return m_Demo != Demo.None; } }
 
-        public void Init(HandVisual handVisual, Transform head)
+        public void Init(HandVisual handVisual, Transform head, ConstellationConfig config = null)
         {
             m_Head = head;
+            m_Config = config;
             m_Right = handVisual.CreateGhost("Guide Hand Right");
             m_Left = handVisual.CreateGhost("Guide Hand Left");
+            if (config != null)
+            {
+                // 시범 손 옆의 짧은 이름표("집기" 등). 할 일을 그 자리에서 알려 준다.
+                m_Label = TextFactory.Create("Guide Label", transform, 0.022f, new Vector2(0.3f, 0.05f), TextAlignmentOptions.Center, config.textAccentColor);
+                m_Label.gameObject.SetActive(false);
+            }
+        }
+
+        string LabelFor(Demo demo)
+        {
+            if (m_Config == null || !m_Config.showGestureLabels)
+                return string.Empty;
+            switch (demo)
+            {
+                case Demo.Pinch: return m_Config.msgLabelPinch;
+                case Demo.Drag: return m_Config.msgLabelDrag;
+                case Demo.LeftTap: return m_Config.msgLabelLeftTap;
+                case Demo.HandsTogether: return m_Config.msgLabelHandsTogether;
+                default: return string.Empty;
+            }
         }
 
         /// <summary>목표 위치에서 핀치하는 시범을 되풀이한다.</summary>
@@ -83,6 +107,8 @@ namespace Constellation
         public void Hide()
         {
             m_Demo = Demo.None;
+            if (m_Label != null)
+                m_Label.gameObject.SetActive(false);
             if (m_Right != null)
                 m_Right.ClearTracking();
             if (m_Left != null)
@@ -103,6 +129,7 @@ namespace Constellation
                 forward = m_Head.forward;
             forward.Normalize();
             Vector3 right = Vector3.Cross(Vector3.up, forward);
+            UpdateLabel();
 
             if (m_Demo == Demo.Pinch)
             {
@@ -146,6 +173,23 @@ namespace Constellation
                 HandPose.Fill(m_Right, center + right * spread, forward, Vector3.up, right, 0f, false);
                 HandPose.Fill(m_Left, center - right * spread, -forward, Vector3.up, -right, 0f, true);
             }
+        }
+        void UpdateLabel()
+        {
+            if (m_Label == null)
+                return;
+            string text = LabelFor(m_Demo);
+            m_Label.gameObject.SetActive(text.Length > 0);
+            if (text.Length == 0)
+                return;
+            m_Label.text = text;
+            // 목표 바로 아래, 체험자를 보게
+            Vector3 position = m_Target - Vector3.up * (m_Demo == Demo.HandsTogether ? 0.05f : 0.075f);
+            m_Label.transform.position = position;
+            Vector3 away = position - m_Head.position;
+            if (away.sqrMagnitude > 0.0001f)
+                m_Label.transform.rotation = Quaternion.LookRotation(away.normalized, Vector3.up);
+            m_Label.alpha = 0.75f + 0.25f * Mathf.Sin(m_Time * 3f);
         }
     }
 }
