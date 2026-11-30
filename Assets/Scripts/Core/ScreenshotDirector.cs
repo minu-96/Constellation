@@ -124,12 +124,6 @@ namespace Constellation
                     yield return new WaitForSeconds(0.8f);
                     yield return Shot("05a_undo_demo");
                 }
-                if (picked == 3)
-                {
-                    // 세 개째에는 왼손 주먹(돌아가기) 시범이 지우기 시범에 이어 잠깐 나온다.
-                    yield return new WaitForSeconds(2.5f);
-                    yield return Shot("05b_back_demo");
-                }
                 if (picked == 4)
                 {
                     yield return new WaitForSeconds(0.1f);
@@ -143,6 +137,9 @@ namespace Constellation
                     yield return new WaitForSeconds(0.4f);
                     Check("오른손 주먹 짧게 = 마지막 별 지우기", m_Session.drawer.Count == count - 1, count + "→" + m_Session.drawer.Count);
                     yield return PinchAt(target);
+                    // 네 개째에는 왼손 주먹(돌아가기) 시범이 손을 멈췄을 때 잠깐 나온다.
+                    yield return new WaitForSeconds(3f);
+                    yield return Shot("05b_back_demo");
                 }
             }
             yield return new WaitForSeconds(0.5f);

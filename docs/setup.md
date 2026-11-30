@@ -99,7 +99,7 @@ Unity 쪽 값은 모두 `Assets/Resources/ConstellationConfig.asset`에 있다(�
 | 초보 안내 | `enableFinishButton`, `finishButtonDrop`, `finishButtonRadius` | 끔, 9°, 0.06 m |
 | 양손 모으기 | `handsTogetherDistance` / `handsTogetherReleaseDistance` | 0.11 / 0.2 m |
 | 양손 모으기 | `handsTogetherHoldSeconds` | 0.7초 |
-| 되돌리기 | `undoGesture` | Fist(기본): 양손으로 별을 잇고, 오른손 주먹을 쥐었다 펴면(`fistUndoMinSeconds` 0.25초 이상) 마지막 별 지우기, `clearHoldSeconds`(1.5초) 넘게 쥐면 전부 지움. 왼손 주먹을 `backHoldSeconds`(1초) 쥐고 있으면 이전 단계로 돌아감(별 잇기·결과 → 종류 고르기, 종류 고르기 → 모드 고르기, 진짜 별자리 따라 잇기 → 별자리 고르기). 다른 선택지: LeftPinch(오른손으로 잇고 왼손 핀치로 취소), PalmSwipe, MiddlePinch |
+| 되돌리기 | `undoGesture` | Fist(기본): 양손으로 별을 잇고, 오른손 주먹을 쥐었다 펴면(`fistUndoMinSeconds` 0.35초 이상) 마지막 별 지우기, `clearHoldSeconds`(1.5초) 넘게 쥐면 전부 지움. 왼손 주먹을 `backHoldSeconds`(1초) 쥐고 있으면 이전 단계로 돌아감(별 잇기·결과 → 종류 고르기, 종류 고르기 → 모드 고르기, 진짜 별자리 따라 잇기 → 별자리 고르기). 다른 선택지: LeftPinch(오른손으로 잇고 왼손 핀치로 취소), PalmSwipe, MiddlePinch |
 | 별 잇기 | `selectWhileDragging` | 켬: 핀치한 채 끌어서 놓은 별로 잇는다. 지나가는 별은 잇지 않는다. 이미 그은 구간을 다시 지나도 선은 하나만 보인다 |
 | 별 간격 | `candidateStarCount` / `starRows` / `starMinSeparation` | 63개 / 7줄 / 9도 (흔들기 `starJitter` 0.45, 너무 붙으면 다시 흔든다) |
 | 다시 만들기 | `enableRedoChoice` / `maxRedoCount` / `choiceTimeoutSeconds` | 켬 / 0(제한 없음) / 20초: 결과 화면에서 '남기기'를 골라야 카드·모두의 하늘에 올라간다. '다시 만들기'는 올리지 않고 별자리 종류 고르기로 돌아간다. 고르지 않으면 20초 뒤 '남기기' |

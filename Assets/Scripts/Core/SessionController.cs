@@ -545,14 +545,16 @@ namespace Constellation
             }
             if (config.undoGesture == UndoGestureType.Fist)
             {
-                // 주먹 시범: 별 두 개를 처음 이으면 오른손 주먹(지우기), 세 개를 처음 이으면 왼손 주먹(돌아가기).
+                // 주먹 시범: 별 두 개를 처음 이으면 오른손 주먹(지우기), 네 개를 처음 이으면 왼손 주먹(돌아가기).
                 // 시범 손은 방금 이은 별 옆(보고 있는 곳)에 둔다. 낮은 곳에 두면 별을 올려다보는 동안 시야 밖이다.
-                if (Now < m_UndoDemoUntil)
+                // 손을 움직여 다음 별로 가는 중에는 끼어들지 않고, 잠깐 멈췄을 때만 보여 준다.
+                bool paused = idle >= 0.8f;
+                if (Now < m_UndoDemoUntil && paused)
                 {
                     gestureGuide.ShowFistUndo(NearLastStar(0.07f));
                     return;
                 }
-                if (Now < m_BackDemoUntil)
+                if (Now < m_BackDemoUntil && Now >= m_UndoDemoUntil && paused)
                 {
                     gestureGuide.ShowFistBack(NearLastStar(-0.07f));
                     return;
@@ -1671,10 +1673,11 @@ namespace Constellation
             if (count == 2 && !m_ShowedUndoDemo)
             {
                 m_ShowedUndoDemo = true;
-                m_UndoDemoUntil = Now + config.alertSeconds + 0.5f;
+                // 손을 멈췄을 때만 보여 주므로 창을 조금 넉넉히 둔다.
+                m_UndoDemoUntil = Now + config.alertSeconds + 2.5f;
             }
-            // 세 개째에는 왼손 주먹으로 종류를 다시 고를 수 있다는 것을 한 번 알려 준다.
-            bool showBack = count == 3 && !m_ShowedBackDemo && config.undoGesture == UndoGestureType.Fist;
+            // 네 개째에는 왼손 주먹으로 종류를 다시 고를 수 있다는 것을 한 번 알려 준다(세 개째는 완성 방법을 알려 주는 때라 겹치지 않게).
+            bool showBack = count == config.minStars + 1 && !m_ShowedBackDemo && config.undoGesture == UndoGestureType.Fist;
             if (showBack)
             {
                 m_ShowedBackDemo = true;

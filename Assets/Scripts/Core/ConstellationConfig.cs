@@ -119,7 +119,7 @@ namespace Constellation
         // 덮어쓴 뒤에는 판 번호를 올려 두므로, 그다음에 인스펙터에서 고친 값은 그대로 유지된다.
         // 기본값을 또 바꾸면 CurrentDefaultsVersion을 올리고 아래에 단계를 하나 더한다.
 
-        public const int CurrentDefaultsVersion = 6;
+        public const int CurrentDefaultsVersion = 7;
 
         [Header("기본값 판 (손대지 않는다)")]
         [Tooltip("코드가 기본값을 바꾼 항목을 에셋에 반영했는지 기억하는 번호. 직접 고치지 않는다")]
@@ -186,6 +186,14 @@ namespace Constellation
                 maxRedoCount = 0;
                 msgChoiceHint = k_ChoiceHintV6;
                 endCooldownSeconds = 2.5f;
+            }
+
+            if (defaultsVersion < 7)
+            {
+                // 7판: 처음 하는 사람 시점 점검. 주먹은 꽉 쥐어야 인식, 주먹 안내를 한 줄로
+                fistUndoMinSeconds = 0.35f;
+                msgUndoHintFist = k_UndoHintFistV7;
+                msgBackHint = k_BackHintV7;
             }
 
             defaultsVersion = CurrentDefaultsVersion;
@@ -370,7 +378,7 @@ namespace Constellation
         [Tooltip("LeftPinch: 왼손 핀치를, Fist: 오른손 주먹을 이 시간(초) 넘게 쥐고 있으면 이은 선을 모두 지운다")]
         public float clearHoldSeconds = 1.5f;
         [Tooltip("Fist: 오른손 주먹을 이 시간(초) 넘게 쥐었다 펴야 마지막 별을 지운다(손을 움직이다 잠깐 쥐어지는 것과 구분)")]
-        public float fistUndoMinSeconds = 0.25f;
+        public float fistUndoMinSeconds = 0.35f;
         [Tooltip("Fist: 왼손 주먹을 이 시간(초) 쥐고 있으면 이전 단계로 돌아간다(별 잇기 → 종류 고르기 등)")]
         public float backHoldSeconds = 1.0f;
         [Tooltip("손바닥 쓸기로 인정하는 최소 속도(m/s)")]
@@ -586,9 +594,12 @@ namespace Constellation
         public string msgUndoHintLeftPinch = "왼손으로 살짝 집으면 마지막 선이, 길게 쥐면 전부 지워져요";
         public string msgDrawingHintRightHand = "오른손 엄지와 검지로 별을 집어 이어 보세요";
         public string msgDrawingHintAnyHand = "어느 손으로든 엄지와 검지로 별을 하나씩 집어 이어 보세요";
-        public string msgUndoHintFist = "오른손 주먹을 쥐었다 펴면 마지막 별이, 계속 쥐고 있으면 전부 지워져요";
-        public string msgBackHint = "왼손 주먹을 잠시 쥐고 있으면 별자리 종류를 다시 고를 수 있어요";
-        public string msgClearHolding = "계속 쥐고 있으면 모두 지워져요";
+        // 주먹 안내는 한 줄로 짧게. 길게 쥐면 전부 지워진다는 것은 쥐고 있는 동안(msgClearHolding) 알려 준다.
+        public string msgUndoHintFist = k_UndoHintFistV7;
+        const string k_UndoHintFistV7 = "오른손 주먹을 쥐었다 펴면 마지막 별이 지워져요";
+        public string msgBackHint = k_BackHintV7;
+        const string k_BackHintV7 = "왼손 주먹을 쥐고 있으면 종류 고르기로 돌아가요";
+        public string msgClearHolding = "계속 쥐고 있으면 별이 모두 지워져요";
         public string msgBackHolding = "계속 쥐고 있으면 이전으로 돌아가요";
         public string msgCleared = "처음부터 다시 이어 보세요";
         public string msgDragHint = "집은 채로 다음 별까지 끌어서 놓아도 이어져요";

@@ -229,7 +229,9 @@ namespace Constellation
         // 들어갈 때와 풀릴 때의 기준을 달리 해 경계에서 깜빡이지 않게 한다.
         static bool DetectFist(HandState state, bool wasFist)
         {
-            float limit = wasFist ? 1.4f : 1.25f;
+            // 꽉 쥔 주먹은 손끝이 뿌리와 거의 같은 거리(약 1.0~1.1배)다. 힘을 빼고 반쯤 쥔 손(약 1.3~1.5배)은 주먹으로 치지 않는다
+            // (손을 내리며 쉬는 동안 별이 지워지지 않게).
+            float limit = wasFist ? 1.3f : 1.15f;
             return IsCurled(state, XRHandJointID.IndexProximal, XRHandJointID.IndexTip, limit)
                 && IsCurled(state, XRHandJointID.MiddleProximal, XRHandJointID.MiddleTip, limit)
                 && IsCurled(state, XRHandJointID.RingProximal, XRHandJointID.RingTip, limit);
